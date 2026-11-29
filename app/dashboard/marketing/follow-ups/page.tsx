@@ -155,17 +155,10 @@ export default function LeadsFollowUpsPage() {
 
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24, gap: 16, flexWrap: "wrap" }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <Link href="/dashboard/leads" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "var(--text-tertiary)", textDecoration: "none" }}>
-              <ChevronLeft size={14} /> Back to Leads
-            </Link>
-          </div>
+         
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: "-0.02em" }}>
             Leads Follow Ups
           </h1>
-          <p style={{ margin: "4px 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Track scheduled follow-ups, overdue callbacks, and stay on top of prospective members.
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button type="button" className="ps-btn ps-btn--secondary" onClick={loadData}>

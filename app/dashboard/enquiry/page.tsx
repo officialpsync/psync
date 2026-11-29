@@ -363,7 +363,7 @@ export default function EnquiryPage() {
             </span>
           </div>
           <h1 style={{ fontSize: 26, fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", margin: 0 }}>
-            Enquiry & Support Desk
+            Support Desk
           </h1>
           <p style={{ fontSize: 13.5, color: "var(--text-secondary)", marginTop: 4, margin: 0 }}>
             Request subscription renewal assistance, expand your gym locations, or raise a support ticket with screenshot attachments.
@@ -645,9 +645,9 @@ export default function EnquiryPage() {
               <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px" }}>
                 No support tickets raised yet
               </h3>
-              <p style={{ fontSize: 13, color: "var(--text-secondary)", maxWidth: 460, margin: "0 auto 20px" }}>
+              {/* <p style={{ fontSize: 13, color: "var(--text-secondary)", maxWidth: 460, margin: "0 auto 20px" }}>
                 Everything running smoothly! If you ever experience any software glitch, biometric sync issue, or have a question, raise a ticket with screenshot attachments.
-              </p>
+              </p> */}
               <button
                 onClick={() => setIsTicketModalOpen(true)}
                 style={{
@@ -823,9 +823,6 @@ export default function EnquiryPage() {
               <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px" }}>
                 No renewal requests submitted yet
               </h3>
-              <p style={{ fontSize: 13, color: "var(--text-secondary)", maxWidth: 440, margin: "0 auto 20px" }}>
-                Need to extend your annual subscription, add more gym branches, or upgrade features? Request a callback from your account manager.
-              </p>
               <button
                 onClick={() => setIsRenewalModalOpen(true)}
                 style={{

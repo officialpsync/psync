@@ -341,17 +341,7 @@ export default function RenewalsPage() {
       <header className="rn-head">
         <div className="rn-head-left">
           <div>
-            <div className="rn-breadcrumb">
-              <Link href="/dashboard">Dashboard</Link>
-              <ChevronRight size={13} />
-              <Link href="/dashboard/members">Members</Link>
-              <ChevronRight size={13} />
-              <span>Pending Balance & Renewals</span>
-            </div>
-            <h1>Member Renewals & Pending Balance</h1>
-            <p>
-              Track upcoming membership expirations, pending dues, forecast upcoming renewal revenue, and follow up with members.
-            </p>
+            <h1>Pending Balance</h1>
           </div>
         </div>
 
@@ -393,7 +383,6 @@ export default function RenewalsPage() {
               {loading ? <Skeleton w={80} h={18} /> : formatINR(stats.due7Amount)}
             </div>
           </div>
-          <div className="rn-metric-foot">Potential renewal revenue this week</div>
         </div>
 
         {/* Due in 30 Days */}
@@ -413,7 +402,6 @@ export default function RenewalsPage() {
               {loading ? <Skeleton w={80} h={18} /> : formatINR(stats.due30Amount)}
             </div>
           </div>
-          <div className="rn-metric-foot">Forecast revenue over next 30 days</div>
         </div>
 
         {/* Expired / Grace Period */}
@@ -433,7 +421,6 @@ export default function RenewalsPage() {
               {loading ? <Skeleton w={80} h={18} /> : formatINR(stats.expiredAmount)}
             </div>
           </div>
-          <div className="rn-metric-foot">Lapsed memberships to re-engage</div>
         </div>
 
         {/* Total Pipeline */}
@@ -457,7 +444,6 @@ export default function RenewalsPage() {
               )}
             </div>
           </div>
-          <div className="rn-metric-foot">Total value across tracked members</div>
         </div>
       </section>
 

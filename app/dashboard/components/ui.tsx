@@ -177,6 +177,27 @@ export function Segmented<T extends string>({
   );
 }
 
+/* ---------- Tooltip ---------- */
+
+export function Tooltip({
+  children,
+  trigger,
+}: {
+  children: React.ReactNode;
+  trigger: React.ReactNode;
+}) {
+  return (
+    <span className="relative inline-flex items-center group">
+      {trigger}
+      <span
+        className="absolute z-50 px-2 py-1.5 rounded-sm text-xs text-white bg-[#1f2329]/90 whitespace-nowrap opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 -top-[calc(100%+4px)] -left-1/2 -mb-2 translate-x-1/2"
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
 /* ---------- Toast ---------- */
 
 export function useToast() {

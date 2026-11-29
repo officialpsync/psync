@@ -131,13 +131,11 @@ export default function IngredientsPage() {
       <DietStyles />
       <style>{IG_CSS}</style>
 
-      <div className="dt-crumbs"><Link href="/dashboard/diet"><ChevronLeft size={16} /> Diet plans</Link><span>/</span><b>Ingredients</b></div>
 
       <header className="dt-head">
         <div className="dt-title">
           <div>
-            <h1>Ingredients</h1>
-            <p>{loading ? "\u00a0" : `${stats.total} ingredients · ${stats.mine} added by your gym, visible only to you`}</p>
+            <h1>Raw food library</h1>
           </div>
         </div>
         <div className="dt-kpis">
@@ -162,6 +160,28 @@ export default function IngredientsPage() {
           <label className="dt-search"><Search size={16} />
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, e.g. paneer or anda" aria-label="Search ingredients" />
           </label>
+          <select
+            className="dt-select"
+            value={group ?? "all"}
+            onChange={(e) => setGroup(e.target.value === "all" ? null : e.target.value as IngredientGroup)}
+            aria-label="Filter food group"
+          >
+            <option value="all">All groups ({stats.total})</option>
+            {INGREDIENT_GROUPS.filter((g) => groupCounts[g.key]).map((g) => (
+              <option key={g.key} value={g.key}>{g.label} ({groupCounts[g.key]})</option>
+            ))}
+          </select>
+          <select
+            className="dt-select"
+            value={flags[0] ?? "all"}
+            onChange={(e) => setFlags(e.target.value === "all" ? [] : [e.target.value as Flag])}
+            aria-label="Filter nutrition profile"
+          >
+            <option value="all">All nutrition profiles</option>
+            {FLAGS.map((f) => (
+              <option key={f.key} value={f.key}>{f.label}</option>
+            ))}
+          </select>
           <select className="dt-select" value={`${sort.key}:${sort.dir}`} onChange={(e) => { const [k, d] = e.target.value.split(":"); setSort({ key: k as SortKey, dir: d as "asc" | "desc" }) }} aria-label="Sort">
             <option value="food_name:asc">Name A–Z</option>
             <option value="protein_g:desc">Most protein</option>
@@ -170,23 +190,13 @@ export default function IngredientsPage() {
             <option value="carbs_g:asc">Fewest carbs</option>
             <option value="fiber_g:desc">Most fibre</option>
           </select>
-        </div>
-        <div className="dt-chips" role="group" aria-label="Filter by group">
-          <button type="button" className="dt-chip" aria-pressed={!group} onClick={() => setGroup(null)}>All groups <em>{stats.total}</em></button>
-          {INGREDIENT_GROUPS.filter((g) => groupCounts[g.key]).map((g) => (
-            <button key={g.key} type="button" className="dt-chip" aria-pressed={group === g.key} onClick={() => setGroup(group === g.key ? null : g.key)}>
-              {g.label} <em>{groupCounts[g.key]}</em>
-            </button>
-          ))}
-        </div>
-        <div className="dt-chips" role="group" aria-label="Filter by nutrition">
-          {FLAGS.map((f) => (
-            <button key={f.key} type="button" className="dt-chip ig-flag" aria-pressed={flags.includes(f.key)}
-              onClick={() => setFlags((p) => p.includes(f.key) ? p.filter((x) => x !== f.key) : [...p, f.key])}>{f.label}</button>
-          ))}
-          {anyFilter && <button type="button" className="dt-link" onClick={() => { setQ(""); setSource("all"); setGroup(null); setFlags([]) }}>Clear filters</button>}
           {archived > 0 && (
             <label className="ig-arch"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show {archived} archived</label>
+          )}
+          {anyFilter && (
+            <button type="button" className="dt-link" onClick={() => { setQ(""); setSource("all"); setGroup(null); setFlags([]) }}>
+              Clear filters
+            </button>
           )}
         </div>
       </div>

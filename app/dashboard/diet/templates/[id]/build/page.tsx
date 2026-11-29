@@ -115,28 +115,29 @@ function RecipePickerSheet({ open, onClose, recipes, activeMealType, onPick }: {
         />
       </label>
 
-      <div className="db-presets" style={{ marginBottom: 8 }} role="group" aria-label="Recipe library">
-        <button type="button" className="db-preset" aria-pressed={libraryFilter === "all"} onClick={() => setLibraryFilter("all")}>
-          All recipes
-        </button>
-        <button type="button" className="db-preset" aria-pressed={libraryFilter === "mine"} onClick={() => setLibraryFilter("mine")}>
-          My library{gymCount > 0 ? ` (${gymCount})` : ""}
-        </button>
-      </div>
-
-      <div className="db-presets" style={{ marginBottom: 14 }} role="group" aria-label="Meal type">
-        <button type="button" className="db-preset" aria-pressed={!filterMeal} onClick={() => setFilterMeal(null)}>All meals</button>
-        {MEAL_TYPES.map((mt) => (
-          <button
-            key={mt}
-            type="button"
-            className="db-preset"
-            aria-pressed={filterMeal === mt}
-            onClick={() => setFilterMeal(filterMeal === mt ? null : mt)}
-          >
-            {MEAL_LABELS[mt]}
-          </button>
-        ))}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+        <select
+          className="ps-input"
+          style={{ height: 36, fontSize: 13, fontWeight: 600 }}
+          value={libraryFilter}
+          onChange={(e) => setLibraryFilter(e.target.value as "all" | "mine")}
+          aria-label="Recipe library filter"
+        >
+          <option value="all">All recipes</option>
+          <option value="mine">My library{gymCount > 0 ? ` (${gymCount})` : ""}</option>
+        </select>
+        <select
+          className="ps-input"
+          style={{ height: 36, fontSize: 13, fontWeight: 600 }}
+          value={filterMeal ?? "all"}
+          onChange={(e) => setFilterMeal(e.target.value === "all" ? null : e.target.value)}
+          aria-label="Meal type filter"
+        >
+          <option value="all">All meals</option>
+          {MEAL_TYPES.map((mt) => (
+            <option key={mt} value={mt}>{MEAL_LABELS[mt]}</option>
+          ))}
+        </select>
       </div>
 
       {filtered.length === 0 ? (
