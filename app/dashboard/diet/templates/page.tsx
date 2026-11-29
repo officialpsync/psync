@@ -304,13 +304,13 @@ export default function DietTemplatesPage() {
   return (
     <div className="ps-page db dt">
       <DesignStyles /><DietStyles />
-      <BackLink href="/dashboard/diet" label="Diet plans" />
+      {/* <BackLink href="/dashboard/diet" label="Diet plans" /> */}
 
       <header className="db-header">
         <div style={{ minWidth: 0 }}>
           <div className="db-kicker">Coaching</div>
           <h1 className="db-title">Diet plan templates</h1>
-          <p className="db-subtitle">Condition-based plans you can assign to any member in one click.</p>
+          {/* <p className="db-subtitle">Condition-based plans you can assign to any member in one click.</p> */}
         </div>
         <div className="db-header-actions">
           <button type="button" className="ps-btn ps-btn--primary" onClick={handleNewTemplate} disabled={creating}>
@@ -320,33 +320,18 @@ export default function DietTemplatesPage() {
         </div>
       </header>
 
-      {/* Library summary */}
-      <div className="db-card db-statbar">
-        <Stat tone="blue" icon={ClipboardList} label="Templates" value={templates.length} loading={loading} />
-        <Stat tone="purple" icon={BookOpen} label="Presets" value={presetCount} loading={loading} />
-        <Stat tone="green" icon={User} label="Your templates" value={mineCount} loading={loading} />
-        <Stat
-          tone={coveredCount < CONDITIONS.length ? "amber" : "blue"}
-          icon={Stethoscope}
-          label="Conditions covered"
-          value={coveredCount}
-          note={`of ${CONDITIONS.length}`}
-          loading={loading}
-        />
-      </div>
-
-      <div className="db-section-head">
+      {/* <div className="db-section-head">
         <h2 className="db-section-title" style={{ margin: 0 }}>Library</h2>
         {!loading && (
           <span className="db-card-sub">
             {hasFilters ? `${filtered.length} of ${templates.length}` : `${templates.length} total`}
           </span>
         )}
-      </div>
+      </div> */}
 
-      {/* Filters: one card, search + scope on top, conditions below */}
-      <div className="db-card db-toolbar">
-        <label className="db-search">
+      {/* Filters: search, scope, conditions all in a clean row */}
+      <div className="db-card db-toolbar" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <label className="db-search" style={{ flex: "1 1 240px" }}>
           <Search size={16} />
           <input
             placeholder="Search templates…"
@@ -355,52 +340,35 @@ export default function DietTemplatesPage() {
             aria-label="Search templates"
           />
         </label>
-        <div className="db-presets" role="group" aria-label="Show templates from">
-          {([
-            { value: "all" as const, label: "All" },
-            { value: "global" as const, label: "Presets" },
-            { value: "mine" as const, label: "My templates" },
-          ]).map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className="db-preset"
-              aria-pressed={scopeFilter === opt.value}
-              onClick={() => setScopeFilter(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        <div className="db-presets" role="group" aria-label="Filter by condition" style={{ flexBasis: "100%" }}>
-          <button
-            type="button"
-            className="db-preset"
-            aria-pressed={!conditionFilter}
-            onClick={() => setConditionFilter(null)}
-          >
-            All conditions
-          </button>
+        <select
+          className="ps-input"
+          style={{ width: "auto", minWidth: 150, height: 38, padding: "0 12px", borderRadius: 10, fontSize: 13.5, fontWeight: 600 }}
+          value={scopeFilter}
+          onChange={(e) => setScopeFilter(e.target.value as "all" | "global" | "mine")}
+          aria-label="Scope filter"
+        >
+          <option value="all">All templates ({templates.length})</option>
+          <option value="global">Presets ({presetCount})</option>
+          <option value="mine">My templates ({mineCount})</option>
+        </select>
+        <select
+          className="ps-input"
+          style={{ width: "auto", minWidth: 200, height: 38, padding: "0 12px", borderRadius: 10, fontSize: 13.5, fontWeight: 600 }}
+          value={conditionFilter ?? "all"}
+          onChange={(e) => setConditionFilter(e.target.value === "all" ? null : e.target.value)}
+          aria-label="Filter by condition"
+        >
+          <option value="all">All health & dietary conditions</option>
           {CONDITIONS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className="db-preset"
-              aria-pressed={conditionFilter === c}
-              onClick={() => setConditionFilter(conditionFilter === c ? null : c)}
-            >
-              {c}
-            </button>
+            <option key={c} value={c}>{c}</option>
           ))}
-        </div>
+        </select>
+        {hasFilters && (
+          <button type="button" className="ps-btn ps-btn--ghost ps-btn--sm" onClick={clearFilters}>
+            Clear filters
+          </button>
+        )}
       </div>
-
-      {!loading && scopeFilter !== "mine" && filtered.some((t) => t.org_id === null) && (
-        <div className="db-callout db-tone-blue" style={{ marginBottom: 16 }}>
-          <ClipboardList size={16} />
-          <span>Presets stay as they are. Customizing one saves a copy to My templates.</span>
-        </div>
-      )}
 
       {loading ? (
         <div className="db-plans">

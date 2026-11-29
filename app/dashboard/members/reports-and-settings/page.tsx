@@ -667,17 +667,7 @@ function MemberReportsAndSettingsContent() {
       {/* ── Breadcrumb & Top Bar ── */}
       <header className="mrs-head">
         <div>
-          <div className="mrs-breadcrumb">
-            <Link href="/dashboard">Dashboard</Link>
-            <ChevronRight size={13} />
-            <Link href="/dashboard/members">Membership</Link>
-            <ChevronRight size={13} />
-            <span>Reports & Settings</span>
-          </div>
           <h1>Member Reports & Settings</h1>
-          <p>
-            Comprehensive analytics, member metrics, plan archive management, bulk transfer, and operational rules.
-          </p>
         </div>
 
         <div className="mrs-head-actions">

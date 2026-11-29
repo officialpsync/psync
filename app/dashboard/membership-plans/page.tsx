@@ -163,17 +163,10 @@ export default function MembershipPlansPage() {
         <div className="mpl-title">
           <div>
             <h1>Membership plans</h1>
-            <p>{loading ? "\u00a0" : `${stats.active} plan${stats.active === 1 ? "" : "s"} available to new members${stats.hidden ? ` · ${stats.hidden} hidden` : ""}`}</p>
           </div>
         </div>
         <div className="mpl-actions">
           <button type="button" className="ps-btn ps-btn--primary" onClick={openNew}><Plus size={16} strokeWidth={2.4} /><span>New plan</span></button>
-        </div>
-        <div className="mpl-kpis">
-          <div className="mpl-kpi"><span className="mpl-kpi-icon"><Eye size={15} /></span><div><small>Available</small><b>{loading ? "–" : stats.active}</b></div></div>
-          <div className="mpl-kpi"><span className="mpl-kpi-icon"><Users size={15} /></span><div><small>Members on a plan</small><b>{loading ? "–" : stats.members}</b></div></div>
-          <div className="mpl-kpi"><span className="mpl-kpi-icon"><IndianRupee size={15} /></span><div><small>Monthly value</small><b>{loading ? "–" : formatINR(stats.mrr)}</b></div></div>
-          <div className="mpl-kpi"><span className="mpl-kpi-icon"><Award size={15} /></span><div><small>Most popular</small><b>{loading ? "–" : stats.top ? stats.top.name : "—"}</b></div></div>
         </div>
       </header>
 

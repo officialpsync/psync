@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase";
 import { uploadToCloudflareR2 } from "@/lib/r2-client";
 import { BookOpen, Calendar, Camera, ChevronRight, Copy, Dumbbell, Loader2, LogIn, LogOut, Pencil, Plus, QrCode, RefreshCw, Salad, Search, Wallet, UserCheck, X, Cake } from "lucide-react";
@@ -746,7 +746,18 @@ function WTile({ id, span, editing, onSize, onHide, children }: {
 }
 
 export default function MemberProfilePage() {
+  return (
+    <Suspense>
+      <MemberProfile />
+    </Suspense>
+  );
+}
+
+function MemberProfile() {
   const { id } = useParams() as { id: string };
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const tab = TAB_META.find(({ key }) => key === requestedTab)?.key ?? "overview";
   const [member, setMember] = useState<Member | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [memberships, setMemberships] = useState<Membership[]>([]);
@@ -754,7 +765,6 @@ export default function MemberProfilePage() {
   const [attendance, setAttendance] = useState<AttendanceLog[]>([]);
   const [heat, setHeat] = useState<HeatDay[]>([]);
   const [dietPlans, setDietPlans] = useState<DietPlan[]>([]);
-  const [tab, setTab] = useState<Tab>("overview");
   const [busy, setBusy] = useState(false);
   const [renewSheetOpen, setRenewSheetOpen] = useState(false);
   const [assignSheetOpen, setAssignSheetOpen] = useState(false);
@@ -768,6 +778,13 @@ export default function MemberProfilePage() {
   const [copy, setCopy] = useState<CopyState>(null);
   const [copyMembers, setCopyMembers] = useState<CopyMember[] | null>(null);
   const [archiving, setArchiving] = useState(false);
+
+  function setTab(next: Tab) {
+    const url = new URL(window.location.href);
+    if (next === "overview") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
   const { toast, show } = useToast();
 
   const isArchived = member?.status === "archived" || member?.status === "deleted";

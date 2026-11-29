@@ -329,7 +329,6 @@ export default function ExercisesPage() {
         <div className="wk-title">
           <div>
             <h1>Exercises</h1>
-            <p>{loading ? "\u00a0" : `${stats.total} in your library · ${stats.mine} made by your gym`}</p>
           </div>
         </div>
         <div className="wk-actions">
@@ -348,46 +347,52 @@ export default function ExercisesPage() {
           <label className="wk-search"><Search size={16} />
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and coaching cues" aria-label="Search exercises" />
           </label>
+          <select
+            className="wk-select"
+            value={muscle}
+            onChange={(e) => setMuscle(e.target.value as MuscleGroup | "all")}
+            aria-label="Filter by muscle"
+          >
+            <option value="all">All muscles ({stats.total})</option>
+            {(Object.keys(MUSCLE_GROUP_LABELS) as MuscleGroup[]).map((m) => (
+              <option key={m} value={m}>{MUSCLE_GROUP_LABELS[m]} ({muscleCounts[m] ?? 0})</option>
+            ))}
+          </select>
+          <select
+            className="wk-select"
+            value={category ?? "all"}
+            onChange={(e) => setCategory(e.target.value === "all" ? null : e.target.value)}
+            aria-label="Filter by category"
+          >
+            <option value="all">All categories</option>
+            {cats.ordered.map((c) => (
+              <option key={c.slug} value={c.slug}>{c.name} ({counts[c.slug] ?? 0})</option>
+            ))}
+          </select>
           <select className="wk-select" value={equipment} onChange={(e) => setEquipment(e.target.value as Equipment | "all")} aria-label="Equipment">
             <option value="all">All equipment</option>
             {(Object.keys(EQUIPMENT_LABELS) as Equipment[]).map((k) => <option key={k} value={k}>{EQUIPMENT_LABELS[k]}</option>)}
           </select>
-          <select className="wk-select" value={sort} onChange={(e) => setSort(e.target.value as "name" | "mine" | "recent")} aria-label="Sort">
-            <option value="name">Name A–Z</option>
-            <option value="mine">Yours first</option>
-            <option value="recent">Recently added</option>
-          </select>
-          <button type="button" className="wk-chip" aria-pressed={mediaOnly} onClick={() => setMediaOnly((v) => !v)} style={{ ["--chip" as string]: "var(--accent)" } as React.CSSProperties}>
-            <ImageIcon size={14} /> Has your media
-          </button>
           <div className="wk-seg" aria-label="Card size">
             <button type="button" aria-pressed={!dense} onClick={() => setDense(false)} aria-label="Large cards"><LayoutGrid size={15} /></button>
             <button type="button" aria-pressed={dense} onClick={() => setDense(true)} aria-label="Compact cards"><Rows3 size={15} /></button>
           </div>
-        </div>
-
-        <div className="wk-chips" role="group" aria-label="Filter by muscle">
-          <button type="button" className="wk-chip" aria-pressed={muscle === "all"} onClick={() => setMuscle("all")}>All muscles <em>{stats.total}</em></button>
-          {(Object.keys(MUSCLE_GROUP_LABELS) as MuscleGroup[]).map((m) => (
-            <button key={m} type="button" className="wk-chip" aria-pressed={muscle === m} onClick={() => setMuscle(muscle === m ? "all" : m)}
-              style={{ ["--chip" as string]: MUSCLE_COLOR[m] } as React.CSSProperties}>
-              <i style={{ background: MUSCLE_COLOR[m] }} />{MUSCLE_GROUP_LABELS[m]} <em>{muscleCounts[m] ?? 0}</em>
+          {anyFilter && (
+            <button
+              type="button"
+              className="wk-link"
+              onClick={() => {
+                setQ("")
+                setSource("all")
+                setMuscle("all")
+                setEquipment("all")
+                setMediaOnly(false)
+                setCategory(null)
+              }}
+            >
+              Clear filters
             </button>
-          ))}
-        </div>
-
-        <div className="db-catpick" role="group" aria-label="Filter by category">
-          <button type="button" className="db-catopt db-c-blue" aria-pressed={!category} onClick={() => setCategory(null)}>All categories</button>
-          {cats.ordered.map((c) => {
-            const Icon = categoryIcon(c.slug)
-            const on = category === c.slug
-            return (
-              <button key={c.slug} type="button" className={`db-catopt db-c-${c.color}`} aria-pressed={on} onClick={() => setCategory(on ? null : c.slug)}>
-                <Icon size={14} />{c.name}<span style={{ opacity: 0.6, fontVariantNumeric: "tabular-nums" }}>{counts[c.slug] ?? 0}</span>
-              </button>
-            )
-          })}
-          <button type="button" className="db-catopt db-catopt--new" onClick={() => setCatsOpen(true)}><Plus size={14} strokeWidth={2.6} />New category</button>
+          )}
         </div>
 
         <div className="xl-foot">

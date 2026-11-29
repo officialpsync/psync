@@ -2,7 +2,7 @@
 // app/dashboard/workouts/[id]/edit/page.tsx
 // Loads the plan into a draft, then hands it to the shared PlanBuilder.
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, Suspense } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { ChevronLeft, Dumbbell } from "lucide-react"
@@ -66,7 +66,7 @@ export default function EditWorkoutPlanPage() {
     return (
       <div className="ps-page db wk">
         <DesignStyles /><WorkoutStyles />
-        <Link href="/dashboard/workouts" className="db-back"><ChevronLeft size={18} />Workouts</Link>
+        <Link href="/dashboard/workouts" className="db-back"><ChevronLeft size={18} />Create plans</Link>
         <div className="db-card db-pad">
           <div className="db-empty">
             <div className="db-empty-icon"><Dumbbell size={18} /></div>
@@ -92,5 +92,9 @@ export default function EditWorkoutPlanPage() {
     )
   }
 
-  return <PlanBuilder programId={id} initial={draft} />
+  return (
+    <Suspense fallback={<div className="ps-page db wk pb" style={{ padding: 24 }}>Loading plan…</div>}>
+      <PlanBuilder programId={id} initial={draft} />
+    </Suspense>
+  )
 }

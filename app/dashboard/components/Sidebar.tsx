@@ -59,12 +59,12 @@ const MARKETING_REPORTS_SETTINGS: NavItem = { href: "/dashboard/marketing/report
 // Nutrition (Section placed above Workouts)
 const DIET: NavItem       = { href: "/dashboard/diet", label: "Diet plans", icon: Salad, permKey: "diet" };
 const RECIPES: NavItem    = { href: "/dashboard/diet/recipes", label: "Recipe library", icon: ChefHat, permKey: "recipes" };
-const INGREDIENTS: NavItem = { href: "/dashboard/diet/ingredients", label: "Ingredients", icon: Carrot, permKey: "recipes" };
+const INGREDIENTS: NavItem = { href: "/dashboard/diet/ingredients", label: "Raw food library", icon: Carrot, permKey: "recipes" };
 const TEMPLATES: NavItem  = { href: "/dashboard/diet/templates", label: "Diet templates", icon: ClipboardList, permKey: "diet" };
 const NUTRITION_REPORTS_SETTINGS: NavItem = { href: "/dashboard/diet/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "diet" };
 
 // Workouts
-const EXERCISE_PLANS: NavItem     = { href: "/dashboard/workouts", label: "Exercise plans", icon: Dumbbell, permKey: "workouts" };
+const EXERCISE_PLANS: NavItem     = { href: "/dashboard/workouts", label: "Create plans", icon: Dumbbell, permKey: "workouts" };
 const EXERCISES: NavItem          = { href: "/dashboard/workouts/exercises", label: "Exercises", icon: Library, permKey: "workouts" };
 const EXERCISE_TEMPLATES: NavItem = { href: "/dashboard/workouts/templates", label: "Exercise templates", icon: ClipboardList, permKey: "workouts" };
 const WORKOUTS_REPORTS_SETTINGS: NavItem = { href: "/dashboard/workouts/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "workouts" };
@@ -101,7 +101,7 @@ const NOTIFICATIONS_REPORTS_SETTINGS: NavItem = { href: "/dashboard/notification
 const FEEDBACK: NavItem = { href: "/dashboard/feedback", label: "Feedback", icon: MessageSquareHeart };
 
 // Enquiry & Support
-const ENQUIRY: NavItem = { href: "/dashboard/enquiry", label: "Enquiry", icon: LifeBuoy };
+const ENQUIRY: NavItem = { href: "/dashboard/enquiry", label: "Support desk", icon: LifeBuoy };
 
 const BILLING: NavGroup   = { key: "billing", label: "Billing", icon: Wallet, children: [PAYMENTS, PLANS] };
 

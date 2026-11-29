@@ -111,7 +111,7 @@ export default function WorkoutPlanViewPage() {
     return (
       <div className="ps-page db wk">
         <DesignStyles /><WorkoutStyles />
-        <div className="wk-crumbs"><Link href="/dashboard/workouts"><ChevronLeft size={16} /> Workouts</Link></div>
+        <div className="wk-crumbs"><Link href="/dashboard/workouts"><ChevronLeft size={16} /> Create plans</Link></div>
         <div className="wk-empty"><span className="wk-empty-icon"><Dumbbell size={20} /></span><strong>Plan not found</strong><p>It may have been deleted.</p></div>
       </div>
     )
@@ -128,7 +128,7 @@ export default function WorkoutPlanViewPage() {
       <style>{WV_CSS}</style>
 
       <div className="wk-crumbs">
-        <Link href="/dashboard/workouts"><ChevronLeft size={16} /> Workouts</Link>
+        <Link href="/dashboard/workouts"><ChevronLeft size={16} /> Create plans</Link>
         <span>/</span><b>{prog.name}</b>
       </div>
 

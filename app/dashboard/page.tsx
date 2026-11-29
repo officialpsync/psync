@@ -1135,7 +1135,7 @@ export default function DashboardPage() {
             <div className="db-card-head" style={{ alignItems: "center" }}>
               <div style={{ minWidth: 0 }}>
                 <h2 className="db-card-title">Gym Snapshot</h2>
-                <div className="db-card-sub">{subPeriodText}</div>
+                {/* <div className="db-card-sub">{subPeriodText}</div> */}
               </div>
               <div className="db-period-toggle" role="group" aria-label="Updates time range">
                 <button

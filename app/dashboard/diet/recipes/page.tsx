@@ -699,17 +699,17 @@ export default function GymRecipesPage() {
       <DesignStyles /><DietStyles />
       <style>{RL_CSS}</style>
 
-      <div className="dt-crumbs"><Link href="/dashboard/diet"><ChevronLeft size={16} /> Diet plans</Link><span>/</span><b>Recipes</b></div>
+      {/* <div className="dt-crumbs"><Link href="/dashboard/diet"><ChevronLeft size={16} /> Diet plans</Link><span>/</span><b>Recipes</b></div> */}
 
       <header className="dt-head">
         <div className="dt-title">
           <div>
             <h1>Recipe library</h1>
-            <p>{loading ? "\u00a0" : `${recipes.length} custom recipe${recipes.length === 1 ? "" : "s"} · used as swap options in diet plans`}</p>
+            {/* <p>{loading ? "\u00a0" : `${recipes.length} custom recipe${recipes.length === 1 ? "" : "s"} · used as swap options in diet plans`}</p> */}
           </div>
         </div>
         <div className="dt-actions">
-          <Link href="/dashboard/diet/ingredients" className="ps-btn ps-btn--secondary"><Carrot size={16} /><span>Ingredients</span></Link>
+          <Link href="/dashboard/diet/ingredients" className="ps-btn ps-btn--secondary"><Carrot size={16} /><span>Raw food library</span></Link>
           {orgId && <button type="button" className="ps-btn ps-btn--primary" onClick={openNew}><Plus size={16} strokeWidth={2.4} /><span>New recipe</span></button>}
         </div>
         <div className="dt-kpis">
@@ -725,26 +725,36 @@ export default function GymRecipesPage() {
           <label className="dt-search"><Search size={16} />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, cuisine or ingredient" aria-label="Search recipes" />
           </label>
+          <select
+            className="dt-select"
+            value={mealFilter}
+            onChange={(e) => setMealFilter(e.target.value)}
+            aria-label="Filter meal type"
+          >
+            <option value="all">All meals ({recipes.length})</option>
+            {MEAL_TYPES.map((mt) => (
+              <option key={mt} value={mt}>{MEAL_LABELS[mt]} ({mealCount(mt)})</option>
+            ))}
+          </select>
           <select className="dt-select" value={dietFilter} onChange={(e) => setDietFilter(e.target.value)} aria-label="Diet">
             <option value="">All diets</option>
             {DIET_TYPES.map((d) => <option key={d} value={d}>{DIET_LABELS[d]}</option>)}
+          </select>
+          <select
+            className="dt-select"
+            value={flagFilter[0] ?? "all"}
+            onChange={(e) => setFlagFilter(e.target.value === "all" ? [] : [e.target.value])}
+            aria-label="Filter dietary tags"
+          >
+            <option value="all">All dietary tags</option>
+            {FLAGS.map((f) => (
+              <option key={f.key} value={f.key}>{f.label}</option>
+            ))}
           </select>
           <select className="dt-select" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort">
             <option value="new">Newest</option><option value="name">Name A–Z</option>
             <option value="kcal_lo">Fewest calories</option><option value="kcal_hi">Most calories</option><option value="protein">Most protein</option>
           </select>
-        </div>
-        <div className="dt-chips" role="group" aria-label="Meal">
-          <button type="button" className="dt-chip" aria-pressed={mealFilter === "all"} onClick={() => setMealFilter("all")}>All meals <em>{recipes.length}</em></button>
-          {MEAL_TYPES.map((mt) => (
-            <button key={mt} type="button" className="dt-chip" aria-pressed={mealFilter === mt} onClick={() => setMealFilter(mealFilter === mt ? "all" : mt)}>{MEAL_LABELS[mt]} <em>{mealCount(mt)}</em></button>
-          ))}
-        </div>
-        <div className="dt-chips" role="group" aria-label="Suitable for">
-          {FLAGS.map((f) => (
-            <button key={f.key} type="button" className="dt-chip" aria-pressed={flagFilter.includes(f.key)}
-              onClick={() => setFlagFilter((p) => p.includes(f.key) ? p.filter((x) => x !== f.key) : [...p, f.key])}>{f.label}</button>
-          ))}
           {hasFilters && <button type="button" className="dt-link" onClick={clearAll}>Clear filters</button>}
           <span className="dt-count" style={{ marginLeft: "auto" }}>{filtered.length} of {recipes.length}</span>
         </div>

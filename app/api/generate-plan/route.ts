@@ -136,10 +136,13 @@ export async function POST(req: NextRequest) {
     const medical          = toArr(member.medical_conditions)
     const glucoseSensitive = medical.some(c => /diabet|insulin|pcos/i.test(c))
 
-    // ── 2b. Activity level (always derived from job + exercise days) ──────
+    // ── 2b. Activity level & Segment Overrides ───────────────────────────
+    const effectiveGoal = (typeof body.primary_goal === 'string' && body.primary_goal.trim()) ? body.primary_goal.trim() : member.primary_goal
+    const effectiveDiet = (typeof body.diet_type === 'string' && body.diet_type.trim()) ? body.diet_type.trim() : member.diet_type
+
     const activity_level = mapActivityLevel(
       member.exercise_days_per_week, member.job_activity, !!member.trains_twice_daily)
-    const client = { ...member, activity_level }
+    const client = { ...member, activity_level, primary_goal: effectiveGoal, diet_type: effectiveDiet }
 
     // ── 3. Calculate nutrition targets ────────────────────────────────────
     let calcs: any
@@ -150,9 +153,9 @@ export async function POST(req: NextRequest) {
         date_of_birth:      member.date_of_birth,
         sex:                member.sex,
         activity_level,
-        primary_goal:       member.primary_goal,
+        primary_goal:       effectiveGoal,
         medical_conditions: medical,
-        diet_type:          member.diet_type,
+        diet_type:          effectiveDiet,
         ckd_stage:          member.ckd_stage ?? undefined,
         dialysis_status:    member.dialysis_status ?? undefined,
       }, isProteinHeavy ? { proteinFloorGPerKg: PROTEIN_HEAVY_G_PER_KG } : {})
@@ -167,7 +170,7 @@ export async function POST(req: NextRequest) {
 
     // ── 4. Meal frequency and meal targets ────────────────────────────────
     const requestedFrequency = Math.min(MAX_MEAL_FREQ,
-      Math.max(MIN_MEAL_FREQ, Math.round(Number(member.meal_frequency) || DEFAULT_MEAL_FREQ)))
+      Math.max(MIN_MEAL_FREQ, Math.round(Number(body.meal_frequency || member.meal_frequency) || DEFAULT_MEAL_FREQ)))
     let mealFrequency = requestedFrequency
     const effectiveKcal = override_kcal || calcs.target_kcal
     if (effectiveKcal > 3500 && mealFrequency < 5) mealFrequency = 5
@@ -183,7 +186,7 @@ export async function POST(req: NextRequest) {
     const allergyNames = toArr(member.allergies)
 
     const filters = buildClinicalFilters(
-      medical, member.diet_type, member.spice_tolerance || 'moderate',
+      medical, effectiveDiet, member.spice_tolerance || 'moderate',
       member.max_prep_time_minutes || 60, intolerances, [], symptoms
     )
 
@@ -197,7 +200,7 @@ export async function POST(req: NextRequest) {
     const cuisinePreference = toArr(member.cuisine_preference)
 
     // ── 6. Fetch eligible recipes (global + gym's own) ────────────────────
-    const dietType = member.diet_type || 'non_vegetarian'
+    const dietType = effectiveDiet || 'non_vegetarian'
 
     // Fetch global recipes (org_id is null)
     let globalQuery = supabase.from('recipes').select('*')

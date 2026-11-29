@@ -16,7 +16,7 @@ import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { createClient } from "@/lib/supabase";
-import { Avatar, Skeleton, useToast, formatDate, formatINR } from "../components/ui";
+import { Avatar, Skeleton, useToast, Tooltip, formatDate, formatINR } from "../components/ui";
 import { RenewalSheet } from "./components/RenewalSheet";
 import { CreateMemberModal } from "./components/CreateMemberModal";
 import { loadPref, savePref } from "../leads/lib";
@@ -1095,13 +1095,13 @@ export default function MembersPage() {
     exportData("csv", target, includeTags);
   }
 
-  const TABS: { key: Tab; label: string }[] = [
-    { key: "all", label: "All" },
-    { key: "active", label: "Active" },
-    { key: "expiring", label: "Expiring" },
-    { key: "expired", label: "Expired" },
-    { key: "none", label: "No plan" },
-    { key: "archived", label: "Archived" },
+  const TABS: { key: Tab; label: string; info: string }[] = [
+    { key: "all", label: "All", info: "View all members across plans and statuses" },
+    { key: "active", label: "Active", info: "Members with an active membership" },
+    { key: "expiring", label: "Expiring", info: "Memberships expiring soon" },
+    { key: "expired", label: "Expired", info: "Memberships that have expired" },
+    { key: "none", label: "No plan", info: "Members without an active plan" },
+    { key: "archived", label: "Archived", info: "Archived members" },
   ];
   const dirty = tab !== "all" || chips.length > 0;
 
@@ -1113,7 +1113,6 @@ export default function MembersPage() {
         <div className="mb-head-title">
           <div>
           <h1>Members</h1>
-          <p>{loading ? "\u00a0" : `${members.length} member${members.length === 1 ? "" : "s"} · ${members.filter((m) => m.status === "active" || m.status === "expiring").length} active`}</p>
           </div>
         </div>
         <div className="mb-head-actions">
@@ -1141,7 +1140,7 @@ export default function MembersPage() {
                   <span className={`mb-tab-radio ${isSelected ? "mb-tab-radio--checked" : ""}`} aria-hidden>
                     {isSelected && <span className="mb-tab-radio-dot" />}
                   </span>
-                  <span>{t.label}</span>
+                  <Tooltip trigger={<span>{t.label}</span>}>{t.info}</Tooltip>
                   <span className="mb-count">{loading ? "–" : counts[t.key]}</span>
                 </button>
               );

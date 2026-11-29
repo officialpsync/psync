@@ -180,17 +180,13 @@ export default function ExerciseTemplatesPage() {
 
       <header className="wk-head">
         <div className="wk-title">
-          <Link href="/dashboard/workouts" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-tertiary)", textDecoration: "none", marginBottom: 6 }}>
-            <ArrowLeft size={14} /> Back to Exercise plans
-          </Link>
           <div>
             <h1>Exercise Templates</h1>
-            <p>{loading ? "\u00a0" : `${allTemplates.length} workout templates available (${builtIn.length} built-in, ${custom.length} custom)`}</p>
           </div>
         </div>
         <div className="wk-actions">
           <Link href="/dashboard/workouts" className="ps-btn ps-btn--secondary">
-            <Dumbbell size={16} /><span>Exercise plans</span>
+            <Dumbbell size={16} /><span>Create plans</span>
           </Link>
           <Link href="/dashboard/workouts/exercises" className="ps-btn ps-btn--secondary">
             <Library size={16} /><span>Exercises</span>
@@ -224,6 +220,10 @@ export default function ExerciseTemplatesPage() {
               aria-label="Search templates"
             />
           </label>
+          <select className="wk-select" value={goal} onChange={(e) => setGoal(e.target.value as WorkoutGoal | "all")} aria-label="Goal">
+            <option value="all">All goals</option>
+            {(Object.keys(GOAL_LABELS) as WorkoutGoal[]).map((g) => <option key={g} value={g}>{GOAL_LABELS[g]}</option>)}
+          </select>
           <select className="wk-select" value={level} onChange={(e) => setLevel(e.target.value as Difficulty | "all")} aria-label="Level">
             <option value="all">All levels</option>
             {(Object.keys(DIFFICULTY_LABELS) as Difficulty[]).map((d) => <option key={d} value={d}>{DIFFICULTY_LABELS[d]}</option>)}
@@ -232,31 +232,25 @@ export default function ExerciseTemplatesPage() {
             <option value="all">Any days/week</option>
             {[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} days / week</option>)}
           </select>
-          <select className="wk-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
-            {(Object.keys(SORT_LABEL) as Sort[]).map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
-          </select>
           <div className="wk-seg" aria-label="Layout">
             <button type="button" aria-pressed={layout === "grid"} onClick={() => changeLayout("grid")} aria-label="Grid"><LayoutGrid size={15} /></button>
             <button type="button" aria-pressed={layout === "list"} onClick={() => changeLayout("list")} aria-label="List"><List size={15} /></button>
           </div>
-        </div>
-
-        <div className="wk-goal-row">
-          <div className="wk-pill-scroll">
-            <button type="button" className={`wk-pill ${goal === "all" ? "wk-pill--active" : ""}`} onClick={() => setGoal("all")}>
-              All goals
+          {(search !== "" || goal !== "all" || level !== "all" || days !== "all" || source !== "all") && (
+            <button
+              type="button"
+              className="wk-link"
+              onClick={() => {
+                setSearch("")
+                setSource("all")
+                setGoal("all")
+                setLevel("all")
+                setDays("all")
+              }}
+            >
+              Clear filters
             </button>
-            {(Object.keys(GOAL_LABELS) as WorkoutGoal[]).map((g) => (
-              <button
-                key={g}
-                type="button"
-                className={`wk-pill ${goal === g ? "wk-pill--active" : ""}`}
-                onClick={() => setGoal(g)}
-              >
-                {GOAL_LABELS[g]}
-              </button>
-            ))}
-          </div>
+          )}
         </div>
       </div>
 
@@ -264,9 +258,9 @@ export default function ExerciseTemplatesPage() {
         <div className="wl-grid" data-layout={layout}>
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="wl-card" style={{ minHeight: 200, padding: 16 }}>
-              <Skeleton width="40%" height={20} />
-              <div style={{ marginTop: 12 }}><Skeleton width="70%" height={14} /></div>
-              <div style={{ marginTop: 8 }}><Skeleton width="50%" height={14} /></div>
+              <Skeleton w="40%" h={20} />
+              <div style={{ marginTop: 12 }}><Skeleton w="70%" h={14} /></div>
+              <div style={{ marginTop: 8 }}><Skeleton w="50%" h={14} /></div>
             </div>
           ))}
         </div>

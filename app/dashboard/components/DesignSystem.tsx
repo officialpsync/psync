@@ -1141,8 +1141,9 @@ export const SIDEBAR_CSS = `
 /* ── Nav ─────────────────────────────────────────────────────────────── */
 .db-sb-nav{
   flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
-  display:flex;flex-direction:column;gap:6px;padding:8px 14px;scrollbar-width:thin;
+  display:flex;flex-direction:column;gap:6px;padding:8px 14px;scrollbar-width:none;
 }
+.db-sb-nav::-webkit-scrollbar{display:none}
 .db-sb-group{display:flex;flex-direction:column;gap:2px}
 .db-sb-label{position:relative;display:flex;align-items:center;height:24px;padding:0 13px;font-size:11.5px;font-weight:600;letter-spacing:.01em;color:var(--sidebar-faint)}
 .db-sb-label-btn{
