@@ -704,19 +704,13 @@ export default function GymRecipesPage() {
       <header className="dt-head">
         <div className="dt-title">
           <div>
-            <h1>Recipe library</h1>
+            <h1>Food library</h1>
             {/* <p>{loading ? "\u00a0" : `${recipes.length} custom recipe${recipes.length === 1 ? "" : "s"} · used as swap options in diet plans`}</p> */}
           </div>
         </div>
         <div className="dt-actions">
           <Link href="/dashboard/diet/ingredients" className="ps-btn ps-btn--secondary"><Carrot size={16} /><span>Raw food library</span></Link>
           {orgId && <button type="button" className="ps-btn ps-btn--primary" onClick={openNew}><Plus size={16} strokeWidth={2.4} /><span>New recipe</span></button>}
-        </div>
-        <div className="dt-kpis">
-          <div className="dt-kpi"><span className="dt-kpi-icon"><UtensilsCrossed size={15} /></span><div><small>Recipes</small><b>{loading ? "–" : recipes.length}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Beef size={15} /></span><div><small>High protein</small><b>{loading ? "–" : recipes.filter((r) => r.is_high_protein).length}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Flame size={15} /></span><div><small>Avg. calories</small><b>{loading ? "–" : `${avg("calories_kcal")} kcal`}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Beef size={15} /></span><div><small>Avg. protein</small><b>{loading ? "–" : `${avg("protein_g")} g`}</b></div></div>
         </div>
       </header>
 
@@ -761,7 +755,7 @@ export default function GymRecipesPage() {
       </div>
 
       {loading ? (
-        <div className="rl-grid">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} w="100%" h={190} r={16} />)}</div>
+        <div className="rl-grid">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} w="100%" h={52} r={0} />)}</div>
       ) : filtered.length === 0 ? (
         <div className="dt-empty">
           <span className="dt-empty-icon"><UtensilsCrossed size={20} /></span>
@@ -781,16 +775,20 @@ export default function GymRecipesPage() {
             return (
               <article key={r.recipe_id} className="rl-card" data-open={open}>
                 <button type="button" className="rl-main" aria-expanded={open} onClick={() => setExpandedId(open ? null : r.recipe_id)}>
-                  <span className="rl-meals">{(r.meal_type ?? []).map((mt) => <i key={mt}>{MEAL_LABELS[mt] ?? mt}</i>)}</span>
-                  <span className="rl-name">{r.recipe_name}</span>
-                  <span className="rl-meta">{[r.cuisine, r.serving_size_description, r.prep_time_minutes ? `${r.prep_time_minutes} min` : null].filter(Boolean).join(" · ") || "\u00a0"}</span>
-                  <span className="rl-kcal"><Flame size={14} /><b>{r.calories_kcal ? Math.round(r.calories_kcal) : "—"}</b> kcal
-                    <span className="rl-mac">P {r1(r.protein_g ?? 0)} · C {r1(r.carbs_g ?? 0)} · F {r1(r.fat_g ?? 0)}</span></span>
-                  <MacroSplit p={r.protein_g ?? 0} c={r.carbs_g ?? 0} f={r.fat_g ?? 0} height={6} />
-                  {(flags.length > 0 || diets.length > 0) && (
-                    <span className="rl-tags">{flags.slice(0, 3).map((x) => <i key={x}>{x}</i>)}{diets.slice(0, 1).map((x) => <i key={x} className="rl-diet">{x}</i>)}</span>
-                  )}
-                  <span className="rl-chev">{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
+                  <div className="rl-row-left">
+                    <span className="rl-meals">{(r.meal_type ?? []).map((mt) => <i key={mt}>{MEAL_LABELS[mt] ?? mt}</i>)}</span>
+                    <span className="rl-name">{r.recipe_name}</span>
+                    <span className="rl-meta">{[r.cuisine, r.serving_size_description, r.prep_time_minutes ? `${r.prep_time_minutes} min` : null].filter(Boolean).join(" · ") || "\u00a0"}</span>
+                    {(flags.length > 0 || diets.length > 0) && (
+                      <span className="rl-tags">{flags.slice(0, 3).map((x) => <i key={x}>{x}</i>)}{diets.slice(0, 1).map((x) => <i key={x} className="rl-diet">{x}</i>)}</span>
+                    )}
+                  </div>
+                  <div className="rl-row-right">
+                    <span className="rl-kcal"><Flame size={14} /><b>{r.calories_kcal ? Math.round(r.calories_kcal) : "—"}</b> kcal
+                      <span className="rl-mac">P {r1(r.protein_g ?? 0)} · C {r1(r.carbs_g ?? 0)} · F {r1(r.fat_g ?? 0)}</span></span>
+                    <MacroSplit p={r.protein_g ?? 0} c={r.carbs_g ?? 0} f={r.fat_g ?? 0} height={4} />
+                    <span className="rl-chev">{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
+                  </div>
                 </button>
 
                 {open && (
@@ -872,29 +870,55 @@ export default function GymRecipesPage() {
 
 // NOTE: no backticks inside this CSS.
 const RL_CSS = `
-.rl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; align-items: start; grid-auto-flow: dense; }
-.rl-card { background: var(--surface, #fff); border: 1px solid var(--dt-line); border-radius: 16px; overflow: hidden; transition: box-shadow 160ms, border-color 160ms; color: var(--text-primary); }
-.rl-card:hover { border-color: var(--border-mid, #c9d8f0); box-shadow: 0 12px 28px -18px rgba(10,60,160,0.45); }
-.rl-card[data-open="true"] { grid-column: 1 / -1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
-.rl-main { position: relative; display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px; border: none; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; }
-.rl-card[data-open="true"] .rl-main { border-bottom: 1px solid var(--dt-line); background: var(--surface-2, #fafcff); }
-.rl-meals { display: flex; gap: 4px; flex-wrap: wrap; padding-right: 26px; min-height: 18px; }
-.rl-meals i { font-style: normal; font-size: 10.5px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
-.rl-meals i + i::before { content: "· "; color: var(--text-tertiary); }
-.rl-name { font-size: 15.5px; font-weight: 720; letter-spacing: -0.015em; line-height: 1.25; color: var(--text-primary); }
-.rl-meta { font-size: 12.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rl-kcal { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 13px; color: var(--text-tertiary); }
-.rl-kcal svg { color: var(--accent); }
-.rl-kcal b { font-size: 19px; font-weight: 780; color: var(--text-primary); }
-.rl-mac { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.rl-tags { display: flex; gap: 4px; flex-wrap: wrap; }
-.rl-tags i { font-style: normal; height: 20px; padding: 0 8px; border-radius: 10px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 650; background: var(--accent-dim, #e8f1ff); color: var(--accent, #0a66d6); }
+.rl-grid { display: flex; flex-direction: column; gap: 0; background: var(--surface, #fff); border: 1px solid var(--dt-line); border-radius: 18px; overflow: hidden; }
+.rl-card { background: transparent; border: none; border-bottom: 1px solid var(--dt-line); border-left: 3px solid transparent; border-radius: 0; overflow: hidden; transition: background 120ms, border-color 120ms, border-left-color 120ms; color: var(--text-primary); }
+.rl-card:last-child { border-bottom: none; }
+.rl-card:hover { background: var(--fill, rgba(0,0,0,0.025)); border-left-color: var(--border-mid, #c9d8f0); }
+.rl-card[data-open="true"] { background: var(--surface-2, #fafcff); border-left-color: var(--accent); }
+.rl-main { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 16px; border: none; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; min-height: 52px; }
+.rl-card[data-open="true"] .rl-main { background: var(--surface-2, #fafcff); }
+.rl-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px; flex-wrap: wrap; }
+.rl-row-right { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.rl-meals { display: flex; gap: 3px; flex-wrap: wrap; flex-shrink: 0; }
+.rl-meals i { font-style: normal; font-size: 9.5px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); background: var(--accent-dim, #e8f1ff); padding: 1px 6px; border-radius: 6px; }
+.rl-meals i + i::before { content: none; }
+.rl-name { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.rl-meta { font-size: 11.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.rl-meta::before { content: "·"; margin-right: 6px; color: var(--border); }
+.rl-kcal { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-tertiary); white-space: nowrap; }
+.rl-kcal svg { color: var(--accent); width: 12px; height: 12px; }
+.rl-kcal b { font-size: 15px; font-weight: 780; color: var(--text-primary); }
+.rl-mac { font-size: 11px; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.rl-tags { display: flex; gap: 3px; flex-wrap: wrap; }
+.rl-tags i { font-style: normal; height: 16px; padding: 0 6px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 10px; font-weight: 650; background: var(--accent-dim, #e8f1ff); color: var(--accent, #0a66d6); }
 .rl-tags i.rl-diet { background: var(--surface-2, #f0f2f5); color: var(--text-secondary); border: 1px solid var(--border); }
-.rl-chev { position: absolute; top: 12px; right: 12px; color: var(--text-tertiary); }
+.rl-chev { color: var(--text-tertiary); flex-shrink: 0; width: 14px; height: 14px; transition: transform 160ms; }
+.rl-card[data-open="true"] .rl-chev { transform: rotate(180deg); color: var(--accent); }
 
-.rl-detail { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; background: var(--surface); }
-.rl-macros { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
-.rl-macros > div { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, #f6f8fc); border: 1px solid var(--border); }
+.rl-detail { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; background: var(--surface); border-top: 1px solid var(--dt-line); animation: rl-fade 140ms ease-out; }
+@keyframes rl-fade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@keyframes rl-fade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.rl-macros { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-macros > div { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2, #f6f8fc); border: 1px solid var(--border); }
+.rl-macros small { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+.rl-macros small i { width: 6px; height: 6px; border-radius: 2px; background: var(--mc); }
+.rl-macros b { font-size: 14px; font-weight: 780; color: var(--text-primary); }
+.rl-macros b em { font-style: normal; font-size: 10px; color: var(--text-tertiary); margin-left: 1px; }
+.rl-macros span { font-size: 10.5px; color: var(--text-tertiary); }
+.rl-sec h4 { margin: 0 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); }
+.rl-sec p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); white-space: pre-wrap; }
+.rl-ings { display: flex; flex-wrap: wrap; gap: 4px; }
+.rl-ings span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--dt-line); background: var(--surface-2); font-size: 12px; color: var(--text-primary); }
+.rl-ings b { font-weight: 600; color: var(--text-primary); }
+.rl-ings em { font-style: normal; font-size: 10px; color: var(--text-tertiary); }
+.rl-ings small { font-size: 11px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
+.rl-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--dt-line); }
+.rl-actions > span { margin-right: auto; font-size: 11.5px; color: var(--text-tertiary); }
+.rl-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--dt-line); background: var(--surface-2, #fff); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; color: var(--text-primary); }
+.rl-btn:hover { background: var(--surface-3); }
+.rl-btn--danger { color: #ff453a; }
+.rl-btn--danger:hover { background: rgba(255,59,48,0.12); border-color: rgba(255,59,48,0.3); }
+.rl-btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rl-macros small { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
 .rl-macros small i { width: 8px; height: 8px; border-radius: 2px; background: var(--mc); }
 .rl-macros b { font-size: 22px; font-weight: 780; color: var(--text-primary); }
@@ -914,18 +938,38 @@ const RL_CSS = `
 .rl-btn--danger { color: #ff453a; }
 .rl-btn--danger:hover { background: rgba(255,59,48,0.12); border-color: rgba(255,59,48,0.3); }
 .rl-btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (max-width: 900px) {
+  .rl-name { max-width: none; }
+  .rl-meta { max-width: none; }
+  .rl-row-left { flex-basis: 100%; }
+  .rl-row-right { width: 100%; justify-content: space-between; }
+}
 @media (max-width: 760px) {
-  .rl-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .rl-actions .rl-btn { flex: 1; justify-content: center; }
+  .rl-grid { border-radius: 14px; }
+  .rl-main { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; min-height: 0; }
+  .rl-row-left { gap: 6px; }
+  .rl-row-right { justify-content: space-between; width: 100%; gap: 8px; }
+  .rl-macros { grid-template-columns: repeat(2, 1fr); }
+  .rl-ings { grid-template-columns: 1fr; }
+  .rl-actions { gap: 6px; }
+  .rl-actions .rl-btn { flex: 1 1 calc(50% - 6px); justify-content: center; min-height: 36px; }
+  .rl-name { white-space: normal; }
+}
+@media (max-width: 480px) {
+  .rl-meals i { font-size: 9px; padding: 1px 5px; }
+  .rl-name { font-size: 13.5px; }
+  .rl-kcal b { font-size: 14px; }
+  .rl-mac { display: none; }
+  .rl-actions .rl-btn { flex: 1 1 100%; }
+  .rl-detail { padding: 8px 12px 10px; gap: 8px; }
 }
 
 html[data-theme="dark"] .rl-card, html.dark .rl-card {
-  background: var(--surface) !important;
+  background: transparent !important;
   border-color: var(--border) !important;
 }
 html[data-theme="dark"] .rl-card:hover, html.dark .rl-card:hover {
-  border-color: var(--border-mid) !important;
-  box-shadow: 0 12px 28px -18px rgba(0,0,0,0.6) !important;
+  background: rgba(255, 255, 255, 0.03) !important;
 }
 html[data-theme="dark"] .rl-card[data-open="true"] .rl-main, html.dark .rl-card[data-open="true"] .rl-main {
   background: var(--surface-2) !important;

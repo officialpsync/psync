@@ -10,6 +10,7 @@ import {
   Avatar, BackLink, cols, formatDate, formatINR, formatTime, Segmented, Skeleton, useToast,
 } from "../../components/ui";
 import { DesignStyles } from "../../components/DesignSystem";
+import { memberPlansHref } from "../../components/planRoutes";
 import {
   Activity, AlertTriangle, Archive, ArchiveRestore, CalendarDays, ChevronLeft, Clock, Flame, HeartPulse, Mail, MapPin, MessageCircle,
   MoreHorizontal, Phone, Receipt, ShieldAlert, Sparkles, StickyNote, Target, User,
@@ -401,7 +402,7 @@ function AssignProgramSheet({ memberId, orgId, onClose, onAssigned }: {
               <div className="ps-empty-icon"><Dumbbell size={20} /></div>
               <div className="ps-empty-title">No programs in your library</div>
               <div className="ps-empty-text">Create a workout program first.</div>
-              <Link href="/dashboard/workouts/new" className="ps-btn ps-btn--primary" onClick={onClose}><Plus size={15} /> Create program</Link>
+              <Link href={memberPlansHref("workouts", memberId, true)} className="ps-btn ps-btn--primary" onClick={onClose}><Plus size={15} /> Create program</Link>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -1085,7 +1086,7 @@ function MemberProfile() {
 
   const bmi = member.height_cm && member.weight_kg ? member.weight_kg / Math.pow(member.height_cm / 100, 2) : null;
   const bmiBand = bmi ? (bmi < 18.5 ? "Under" : bmi < 25 ? "Healthy" : bmi < 30 ? "Over" : "High") : null;
-  const dietHref = `/dashboard/diet/new?member_id=${member.id}`;
+  const dietHref = memberPlansHref("diet", member.id, true);
   const activeProgram = assignedPrograms.find((ap) => ap.status === "active");
   const activeDiet = dietPlans.find((d) => d.status === "active");
   const totalPaid = payments.reduce((sum, p) => sum + p.total_paise, 0);

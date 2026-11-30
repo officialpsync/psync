@@ -1149,9 +1149,6 @@ function MemberReportsAndSettingsContent() {
             <div className="mrs-card-head">
               <div>
                 <h3 className="mrs-card-title">Bulk Transfer Settings (Import & Export for Members)</h3>
-                <p className="mrs-card-desc">
-                  Batch transfer member directories, configure file import rules, and customize export formats.
-                </p>
               </div>
               <span className="mrs-badge mrs-badge--blue">
                 <ArrowLeftRight size={12} />
@@ -1169,7 +1166,6 @@ function MemberReportsAndSettingsContent() {
                   </div>
                   <div>
                     <h4>Bulk Import Members</h4>
-                    <p>Upload member roster from CSV, Excel (.xlsx), or JSON file with auto-mapping.</p>
                   </div>
                 </div>
 
@@ -1202,7 +1198,6 @@ function MemberReportsAndSettingsContent() {
                   </div>
                   <div>
                     <h4>Bulk Export Directory</h4>
-                    <p>Generate downloadable member database in your chosen format and scope.</p>
                   </div>
                 </div>
 
@@ -1287,7 +1282,6 @@ function MemberReportsAndSettingsContent() {
               <div className="mrs-form-grid">
                 <div className="mrs-form-field">
                   <label>Import Duplicate Resolution Policy</label>
-                  <span className="mrs-field-desc">How to handle rows matching existing member phone/email</span>
                   <select
                     value={settings.bulkTransfer.duplicateHandling}
                     onChange={(e) =>
@@ -1309,7 +1303,6 @@ function MemberReportsAndSettingsContent() {
 
                 <div className="mrs-form-field">
                   <label>Default Plan for Unspecified Import Rows</label>
-                  <span className="mrs-field-desc">Assign this plan when import row lacks an explicit plan name</span>
                   <select
                     value={settings.bulkTransfer.defaultPlanId}
                     onChange={(e) =>
@@ -1334,7 +1327,6 @@ function MemberReportsAndSettingsContent() {
 
                 <div className="mrs-form-field">
                   <label>Default Export Format Preference</label>
-                  <span className="mrs-field-desc">Pre-selected format for one-click reports export</span>
                   <select
                     value={settings.bulkTransfer.defaultExportFormat}
                     onChange={(e) =>
@@ -1372,9 +1364,6 @@ function MemberReportsAndSettingsContent() {
                   />
                   <div>
                     <span className="mrs-toggle-title">Welcome Messaging on Batch Import</span>
-                    <span className="mrs-toggle-sub">
-                      Enable queueing welcome greetings for newly imported members upon batch completion
-                    </span>
                   </div>
                 </label>
               </div>
@@ -1386,14 +1375,12 @@ function MemberReportsAndSettingsContent() {
             <div className="mrs-card-head">
               <div>
                 <h3 className="mrs-card-title">Membership Expiry & Grace Periods</h3>
-                <p className="mrs-card-desc">Rules governing member renewal warnings and access lockout</p>
               </div>
             </div>
 
             <div className="mrs-form-grid">
               <div className="mrs-form-field">
                 <label>Expiry Reminder Alert Threshold</label>
-                <span className="mrs-field-desc">How many days prior to expiration to notify staff & member</span>
                 <select
                   value={settings.expiryAlertDays}
                   onChange={(e) =>
@@ -1410,7 +1397,6 @@ function MemberReportsAndSettingsContent() {
 
               <div className="mrs-form-field">
                 <label>Check-in Grace Period</label>
-                <span className="mrs-field-desc">Days a member may still enter the gym after their plan expires</span>
                 <select
                   value={settings.gracePeriodDays}
                   onChange={(e) =>
@@ -1426,8 +1412,7 @@ function MemberReportsAndSettingsContent() {
               </div>
 
               <div className="mrs-form-field">
-                <label>Maximum Allowed Outstanding Balance (₹)</label>
-                <span className="mrs-field-desc">Tolerance before member is flagged for pending dues at check-in</span>
+                <label>Maximum Allowed Outstanding Balance</label>
                 <input
                   type="number"
                   value={settings.maxOutstandingDuesPaise / 100}
@@ -1444,7 +1429,6 @@ function MemberReportsAndSettingsContent() {
 
               <div className="mrs-form-field">
                 <label>Auto-archive Inactive Members</label>
-                <span className="mrs-field-desc">Automatically move lapsed members from active roster to archive</span>
                 <select
                   value={settings.autoArchiveMonths}
                   onChange={(e) =>
@@ -1466,7 +1450,6 @@ function MemberReportsAndSettingsContent() {
             <div className="mrs-card-head">
               <div>
                 <h3 className="mrs-card-title">Attendance & Check-in Settings</h3>
-                <p className="mrs-card-desc">Configure valid check-in methods and verification behavior</p>
               </div>
             </div>
 
@@ -1484,7 +1467,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Member QR Code Check-in</span>
-                  <span className="mrs-toggle-sub">Allow members to scan gym QR code to verify attendance</span>
                 </div>
               </label>
 
@@ -1501,7 +1483,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Front Desk Manual Check-in</span>
-                  <span className="mrs-toggle-sub">Allow receptionist/trainer to log member attendance at desk</span>
                 </div>
               </label>
 
@@ -1518,7 +1499,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Phone Number Lookup Check-in</span>
-                  <span className="mrs-toggle-sub">Enable member check-in by entering the last 4 or 10 digits of phone</span>
                 </div>
               </label>
 
@@ -1532,7 +1512,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Allow Multiple Daily Check-ins</span>
-                  <span className="mrs-toggle-sub">Permit members to check in more than once per calendar day</span>
                 </div>
               </label>
 
@@ -1546,7 +1525,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Enforce Active Plan Validity</span>
-                  <span className="mrs-toggle-sub">Reject check-in and alert staff when a member's plan is expired</span>
                 </div>
               </label>
             </div>
@@ -1557,7 +1535,6 @@ function MemberReportsAndSettingsContent() {
             <div className="mrs-card-head">
               <div>
                 <h3 className="mrs-card-title">Member Onboarding Form Configuration</h3>
-                <p className="mrs-card-desc">Control what sections are presented during member self-onboarding</p>
               </div>
             </div>
 
@@ -1575,7 +1552,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Health, Injuries & Medical History</span>
-                  <span className="mrs-toggle-sub">Collect doctor clearances, past injuries, and ongoing medications</span>
                 </div>
               </label>
 
@@ -1592,7 +1568,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Fitness Goals & Target Timelines</span>
-                  <span className="mrs-toggle-sub">Collect member's target weight, training experience, and goal category</span>
                 </div>
               </label>
 
@@ -1609,7 +1584,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Dietary Habits & Lifestyle</span>
-                  <span className="mrs-toggle-sub">Collect diet preferences, water intake, sleep patterns, and allergens</span>
                 </div>
               </label>
 
@@ -1626,7 +1600,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Require Emergency Contact Details</span>
-                  <span className="mrs-toggle-sub">Mandate emergency contact name, relation, and phone number</span>
                 </div>
               </label>
             </div>
@@ -1637,7 +1610,6 @@ function MemberReportsAndSettingsContent() {
             <div className="mrs-card-head">
               <div>
                 <h3 className="mrs-card-title">Member Communications & WhatsApp Alerts</h3>
-                <p className="mrs-card-desc">Automated message triggers and follow-up templates</p>
               </div>
             </div>
 
@@ -1655,7 +1627,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Upcoming Renewal Alerts</span>
-                  <span className="mrs-toggle-sub">Prompt staff to send renewal reminders via WhatsApp</span>
                 </div>
               </label>
 
@@ -1672,7 +1643,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Welcome Greeting for New Joins</span>
-                  <span className="mrs-toggle-sub">Provide one-click WhatsApp welcome message on new member registration</span>
                 </div>
               </label>
 
@@ -1689,7 +1659,6 @@ function MemberReportsAndSettingsContent() {
                 />
                 <div>
                   <span className="mrs-toggle-title">Payment Confirmation & Receipt</span>
-                  <span className="mrs-toggle-sub">Generate WhatsApp invoice receipt link whenever payment is recorded</span>
                 </div>
               </label>
             </div>

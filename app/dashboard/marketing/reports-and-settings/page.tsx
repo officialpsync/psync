@@ -204,15 +204,7 @@ function MarketingReportsAndSettingsContent() {
       {/* Header */}
       <header className="mrk-head">
         <div>
-          <div className="mrk-breadcrumb">
-            <Link href="/dashboard">Dashboard</Link>
-            <ChevronRight size={13} />
-            <Link href="/dashboard/leads">Marketing</Link>
-            <ChevronRight size={13} />
-            <span>Reports & Settings</span>
-          </div>
           <h1>Marketing Reports & Settings</h1>
-          <p>Acquisition analytics, conversion funnels, lead channels, and campaign rules.</p>
         </div>
 
         <div className="mrk-head-actions">
@@ -387,14 +379,14 @@ function MarketingReportsAndSettingsContent() {
         <div className="mrk-settings-grid">
           <div className="mrk-card">
             <div className="mrk-card-title">
-              <Target size={16} /> Lead Routing & Assignments
+              Lead Routing & Assignments
             </div>
-            <p className="mrk-card-sub">Distribute incoming leads evenly to sales reps and trainers.</p>
+            {/* <p className="mrk-card-sub">Distribute incoming leads evenly to sales reps and trainers.</p> */}
 
             <div className="mrk-toggle-row">
               <div>
                 <strong>Auto-assign incoming leads</strong>
-                <p>Round-robin distribution to on-duty staff</p>
+                {/* <p>Round-robin distribution to on-duty staff</p> */}
               </div>
               <input
                 type="checkbox"
@@ -431,14 +423,11 @@ function MarketingReportsAndSettingsContent() {
 
           <div className="mrk-card">
             <div className="mrk-card-title">
-              <MessageSquare size={16} /> WhatsApp & Outreach Automation
+               WhatsApp & Outreach Automation
             </div>
-            <p className="mrk-card-sub">Instant welcome messages and referral incentives.</p>
-
             <div className="mrk-toggle-row">
               <div>
                 <strong>Instant WhatsApp Greeting</strong>
-                <p>Automatically message prospective member when inquiry is submitted</p>
               </div>
               <input
                 type="checkbox"
@@ -460,7 +449,6 @@ function MarketingReportsAndSettingsContent() {
             <div className="mrk-toggle-row">
               <div>
                 <strong>Member Referral Rewards</strong>
-                <p>Grant complimentary gym extension for verified referrals</p>
               </div>
               <input
                 type="checkbox"

@@ -304,6 +304,7 @@ export default function DietTemplatesPage() {
   return (
     <div className="ps-page db dt">
       <DesignStyles /><DietStyles />
+      <style>{TPL_CSS}</style>
       {/* <BackLink href="/dashboard/diet" label="Diet plans" /> */}
 
       <header className="db-header">
@@ -371,9 +372,9 @@ export default function DietTemplatesPage() {
       </div>
 
       {loading ? (
-        <div className="db-plans">
-          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} w="100%" h={250} r={20} />)}
-        </div>
+         <div className="tpl-list">
+           {Array.from({ length: 6 }).map((_, i) => <div key={i} className="tpl-skeleton" />)}
+         </div>
       ) : filtered.length === 0 ? (
         <div className="db-card db-pad">
           <div className="db-empty">
@@ -389,86 +390,76 @@ export default function DietTemplatesPage() {
             )}
           </div>
         </div>
-      ) : (
-        <div className="db-plans">
-          {filtered.map((t, i) => {
-            const mealCount = (t.template_json?.manual_days ?? []).reduce((sum, d) => sum + (d.slots?.length ?? 0), 0)
-            const isGlobal = t.org_id === null
-            const tone = TONES[i % TONES.length]
-            const Icon = CONDITION_ICONS[t.conditions[0]] ?? ClipboardList
-            return (
-              <article key={t.id} className={`db-card db-plan db-tone-${tone}`}>
-                <div className="db-plan-head">
-                  <span className="db-chip db-chip--lg"><Icon size={18} /></span>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="db-plan-name" title={t.name}>{t.name}</div>
-                    <div className="db-card-sub">{isGlobal ? "Preset" : "Your template"}</div>
-                  </div>
-                </div>
+       ) : (
+         <div className="tpl-list">
+           {filtered.map((t, i) => {
+             const mealCount = (t.template_json?.manual_days ?? []).reduce((sum, d) => sum + (d.slots?.length ?? 0), 0)
+             const isGlobal = t.org_id === null
+             const tone = TONES[i % TONES.length]
+             const Icon = CONDITION_ICONS[t.conditions[0]] ?? ClipboardList
+             return (
+               <article key={t.id} className={`tpl-row db-tone-${tone}`}>
+                 <span className={`tpl-icon tpl-icon--${tone}`}><Icon size={16} /></span>
+                 <div className="tpl-main">
+                   <div className="tpl-top">
+                     <span className="tpl-name" title={t.name}>{t.name}</span>
+                     <span className={`tpl-scope ${isGlobal ? "tpl-scope--global" : "tpl-scope--mine"}`}>{isGlobal ? "Preset" : "Yours"}</span>
+                     {t.conditions.length > 0 && (
+                       <span className="tpl-conds">
+                         {t.conditions.map((c) => <i key={c}>{c}</i>)}
+                       </span>
+                     )}
+                   </div>
+                   <div className="tpl-sub">
+                     <span className="tpl-stat"><b>{t.duration_days}</b> {t.duration_days === 1 ? "day" : "days"}</span>
+                     <span className="tpl-dot">·</span>
+                     <span className="tpl-stat"><b>{mealCount}</b> meal{mealCount !== 1 ? "s" : ""}</span>
+                     {t.description && <><span className="tpl-dot">·</span><span className="tpl-desc">{t.description}</span></>}
+                   </div>
+                 </div>
+                 <div className="tpl-actions">
+                   <Link
+                     href={`/dashboard/diet/templates/${t.id}/build`}
+                     className="ps-btn ps-btn--secondary ps-btn--sm"
+                     title={isGlobal ? "Opens the builder with your own copy" : undefined}
+                   >
+                     <span>{isGlobal ? "Customize" : "Edit"}</span>
+                   </Link>
+                   {!isGlobal && (
+                     <button
+                       type="button"
+                       className="tpl-icon-btn tpl-icon-btn--danger"
+                       title="Delete template"
+                       aria-label={`Delete ${t.name}`}
+                       onClick={() => handleDelete(t)}
+                       disabled={deleting === t.id}
+                     >
+                       {deleting === t.id ? <Loader2 size={14} className="ps-spin" /> : <Trash2 size={14} />}
+                     </button>
+                   )}
+                   <button
+                     type="button"
+                     className="ps-btn ps-btn--primary ps-btn--sm"
+                     onClick={() => setAssignTarget(t)}
+                   >
+                     <UserPlus size={14} /> <span>Assign</span>
+                   </button>
+                 </div>
+               </article>
+             )
+           })}
 
-                <div className="db-plan-price">
-                  {t.duration_days}
-                  <span className="db-plan-per">
-                    {t.duration_days === 1 ? "day" : "days"} · {mealCount} meal{mealCount !== 1 ? "s" : ""} set
-                  </span>
-                </div>
-
-                {t.description && <p className="db-plan-desc">{t.description}</p>}
-
-                {t.conditions.length > 0 && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 14 }}>
-                    {t.conditions.map((c) => (
-                      <span key={c} className="db-pill db-pill--muted">{c}</span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="db-plan-foot">
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <Link
-                      href={`/dashboard/diet/templates/${t.id}/build`}
-                      className="ps-btn ps-btn--secondary ps-btn--sm"
-                      title={isGlobal ? "Opens the builder with your own copy" : undefined}
-                    >
-                      <span>{isGlobal ? "Customize" : "Edit"}</span>
-                    </Link>
-                    {!isGlobal && (
-                      <button
-                        type="button"
-                        className="db-icon-btn"
-                        style={{ color: "var(--red)" }}
-                        title="Delete template"
-                        aria-label={`Delete ${t.name}`}
-                        onClick={() => handleDelete(t)}
-                        disabled={deleting === t.id}
-                      >
-                        {deleting === t.id ? <Loader2 size={14} className="ps-spin" /> : <Trash2 size={14} />}
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="ps-btn ps-btn--primary ps-btn--sm"
-                    onClick={() => setAssignTarget(t)}
-                  >
-                    <UserPlus size={14} /> <span>Assign</span>
-                  </button>
-                </div>
-              </article>
-            )
-          })}
-
-          <button type="button" className="db-plan-add" onClick={handleNewTemplate} disabled={creating}>
-            <span className="db-empty-icon">
-              {creating ? <Loader2 size={18} className="ps-spin" /> : <Plus size={18} />}
-            </span>
-            <div className="db-empty-title">New template</div>
-            <div className="db-empty-text">
-              {conditionFilter ? `Start a ${conditionFilter} plan from scratch.` : "Build your own plan from scratch."}
-            </div>
-          </button>
-        </div>
-      )}
+           <button type="button" className="tpl-add" onClick={handleNewTemplate} disabled={creating}>
+             <span className="tpl-add-icon">
+               {creating ? <Loader2 size={16} className="ps-spin" /> : <Plus size={16} />}
+             </span>
+             <div className="tpl-add-text">
+               <div className="tpl-add-title">New template</div>
+               <div className="tpl-add-sub">{conditionFilter ? `Start a ${conditionFilter} plan from scratch.` : "Build your own plan from scratch."}</div>
+             </div>
+           </button>
+         </div>
+       )}
 
       {assignTarget && orgId && (
         <AssignTemplateSheet
@@ -486,3 +477,56 @@ export default function DietTemplatesPage() {
     </div>
   )
 }
+
+// NOTE: no backticks inside this CSS.
+const TPL_CSS = `
+.tpl-list { display: flex; flex-direction: column; gap: 0; background: var(--surface, #fff); border: 1px solid var(--db-border, #eef0f3); border-radius: 18px; overflow: hidden; }
+.tpl-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: none; border-bottom: 1px solid var(--db-border, #eef0f3); background: transparent; transition: background 120ms, border-left-color 120ms; border-left: 3px solid transparent; }
+.tpl-row:last-child { border-bottom: none; }
+.tpl-row:hover { background: var(--fill, rgba(0,0,0,0.025)); border-left-color: var(--t, var(--accent)); }
+.tpl-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; color: var(--t, var(--accent)); background: var(--t-dim, var(--accent-dim)); }
+.tpl-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tpl-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.tpl-name { font-size: 14.5px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.tpl-scope { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tpl-scope--global { background: var(--surface-2, #f0f2f5); color: var(--text-secondary); border: 1px solid var(--db-border); }
+.tpl-scope--mine { background: var(--accent-dim, #e8f1ff); color: var(--accent); }
+.tpl-conds { display: flex; gap: 4px; flex-wrap: wrap; }
+.tpl-conds i { font-style: normal; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 8px; background: var(--surface-2, #f0f2f5); color: var(--text-secondary); border: 1px solid var(--db-border); }
+.tpl-sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-tertiary); }
+.tpl-stat { font-variant-numeric: tabular-nums; }
+.tpl-stat b { color: var(--text-primary); font-weight: 700; margin-right: 2px; }
+.tpl-dot { color: var(--border); }
+.tpl-desc { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.tpl-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.tpl-icon-btn { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--db-border); background: var(--surface-2, #fff); display: grid; place-items: center; cursor: pointer; color: var(--text-secondary); }
+.tpl-icon-btn:hover { background: var(--surface-3); }
+.tpl-icon-btn--danger { color: #ff453a; }
+.tpl-icon-btn--danger:hover { background: rgba(255,59,48,0.12); border-color: rgba(255,59,48,0.3); }
+.tpl-add { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: none; border-top: 1px dashed var(--db-border); background: transparent; cursor: pointer; font: inherit; text-align: left; width: 100%; transition: background 120ms; }
+.tpl-add:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.tpl-add-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-dim); color: var(--accent); flex-shrink: 0; }
+.tpl-add-text { min-width: 0; }
+.tpl-add-title { font-size: 14px; font-weight: 700; color: var(--accent); }
+.tpl-add-sub { font-size: 12px; color: var(--text-tertiary); }
+.tpl-skeleton { height: 58px; border-bottom: 1px solid var(--db-border); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: tpl-shimmer 1.2s linear infinite; }
+@keyframes tpl-shimmer { to { background-position: -200% 0; } }
+@media (max-width: 900px) {
+  .tpl-name { max-width: none; }
+  .tpl-desc { max-width: none; white-space: normal; }
+  .tpl-row { flex-wrap: wrap; }
+  .tpl-actions { width: 100%; justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--db-border); margin-top: 4px; }
+}
+@media (max-width: 640px) {
+  .tpl-list { border-radius: 14px; }
+  .tpl-row { padding: 10px 12px; gap: 10px; }
+  .tpl-icon { width: 30px; height: 30px; }
+  .tpl-name { font-size: 13.5px; }
+  .tpl-actions .ps-btn { flex: 1; justify-content: center; }
+  .tpl-actions .tpl-icon-btn { flex: 0 0 auto; }
+}
+html[data-theme="dark"] .tpl-list, html.dark .tpl-list { background: var(--surface) !important; border-color: var(--border) !important; }
+html[data-theme="dark"] .tpl-row, html.dark .tpl-row { border-bottom-color: var(--border) !important; }
+html[data-theme="dark"] .tpl-row:hover, html.dark .tpl-row:hover { background: rgba(255,255,255,0.03) !important; }
+html[data-theme="dark"] .tpl-skeleton, html.dark .tpl-skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) !important; }
+`;

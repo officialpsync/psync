@@ -15,7 +15,7 @@ export const viewport: Viewport = {
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="ps-shell">
+    <div className="ps-shell" style={{ flexDirection: "column" }}>
       <Sidebar />
       <main className="ps-main">
         <Suspense>

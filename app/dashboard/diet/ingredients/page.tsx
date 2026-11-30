@@ -138,12 +138,6 @@ export default function IngredientsPage() {
             <h1>Raw food library</h1>
           </div>
         </div>
-        <div className="dt-kpis">
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Database size={15} /></span><div><small>In library</small><b>{loading ? "–" : stats.total}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Carrot size={15} /></span><div><small>Your gym&apos;s</small><b>{loading ? "–" : stats.mine}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Beef size={15} /></span><div><small>High protein</small><b>{loading ? "–" : stats.protein}</b></div></div>
-          <div className="dt-kpi"><span className="dt-kpi-icon"><Leaf size={15} /></span><div><small>Low GI</small><b>{loading ? "–" : stats.lowGi}</b></div></div>
-        </div>
         <div className="dt-actions">
           <button type="button" className="ps-btn ps-btn--secondary" onClick={exportCSV} disabled={loading}><Download size={16} /><span>Export</span></button>
           {ctx && <button type="button" className="ps-btn ps-btn--primary" onClick={() => open(null)}><Plus size={16} strokeWidth={2.4} /><span>New ingredient</span></button>}

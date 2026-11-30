@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Bell, Power, Sun, Moon, SlidersHorizontal, LayoutGrid, Check,
 } from "lucide-react";
@@ -11,12 +11,35 @@ import { MemberActivityFeed } from "./MemberActivityFeed";
 
 const supabase = createClient();
 
+export type SheetTab = "widgets" | "today" | "mtd" | "actions" | "display";
+export function useOverviewControls() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const editing = pathname === "/dashboard" && params.get("edit") === "1";
+  const requested = pathname === "/dashboard" ? params.get("customize") : null;
+  const tab = ["widgets", "today", "mtd", "actions", "display"].includes(requested ?? "") ? requested as SheetTab : null;
+
+  function navigate(key: string, value: string | null) {
+    const next = new URLSearchParams(pathname === "/dashboard" ? params.toString() : "");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    const href = "/dashboard" + (next.size ? `?${next}` : "");
+    if (pathname === "/dashboard") window.history.replaceState(null, "", href);
+    else router.push(href);
+  }
+  return {
+    editing, tab,
+    setTab: (value: SheetTab | null) => navigate("customize", value),
+    toggleEditing: () => navigate("edit", editing ? null : "1"),
+  };
+}
+
 type DashboardTopBarProps = {
   userName?: string;
   orgName?: string;
   logoUrl?: string | null;
   orgId?: string | null;
-  followupsCount?: number;
   isDark?: boolean;
   onToggleTheme?: () => void;
   editing?: boolean;
@@ -26,11 +49,10 @@ type DashboardTopBarProps = {
 };
 
 export function DashboardTopBar({
-  userName = "Test Boaz",
+  userName = "",
   orgName = "My Gym",
   logoUrl = null,
   orgId = null,
-  followupsCount = 1,
   isDark = false,
   onToggleTheme,
   editing = false,
@@ -39,6 +61,7 @@ export function DashboardTopBar({
   hiddenWidgetsCount = 0,
 }: DashboardTopBarProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [currentTime, setCurrentTime] = useState<string>("");
 
   // Keep live time updated
@@ -68,16 +91,16 @@ export function DashboardTopBar({
   }
 
   // Display user's display name in greeting
-  const displayName = userName.trim() || "Test Boaz";
+  const displayName = userName.trim();
 
   return (
-    <div className="db-topbar">
+    <header className="db-topbar" aria-label="Dashboard toolbar">
       <style>{TOPBAR_CSS}</style>
 
       {/* ── Left: Greeting ── */}
       <div className="db-topbar-left">
         <span className="db-topbar-greeting">
-          Hi, {displayName}
+          {displayName ? `Hi, ${displayName}` : "Welcome"}
         </span>
       </div>
 
@@ -116,7 +139,7 @@ export function DashboardTopBar({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt={orgName} />
             ) : (
-              <span className="db-topbar-avatar-txt">prim</span>
+              <span className="db-topbar-avatar-txt">{orgName.slice(0, 1)}</span>
             )}
           </div>
           <span className="db-topbar-online" title="Online" />
@@ -133,23 +156,26 @@ export function DashboardTopBar({
           <Power size={18} strokeWidth={2} />
         </button>
 
-        {/* Secondary Dashboard Tools: Theme & Layout Customize */}
-        {(onToggleTheme || onOpenCustomize || onToggleEditing) && (
+        {/* Theme toggle (global) */}
+        {onToggleTheme && (
           <>
             <span className="db-topbar-divider" aria-hidden />
+            <button
+              type="button"
+              className="db-topbar-iconbtn"
+              onClick={onToggleTheme}
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+          </>
+        )}
 
-            {onToggleTheme && (
-              <button
-                type="button"
-                className="db-topbar-iconbtn"
-                onClick={onToggleTheme}
-                title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-                aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-              >
-                {isDark ? <Sun size={16} /> : <Moon size={16} />}
-              </button>
-            )}
-
+        {/* Dashboard-only layout customization */}
+        {pathname === "/dashboard" && (onOpenCustomize || onToggleEditing) && (
+          <>
+            <span className="db-topbar-divider" aria-hidden />
             {onOpenCustomize && !editing && (
               <button
                 type="button"
@@ -177,7 +203,7 @@ export function DashboardTopBar({
           </>
         )}
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -194,7 +220,7 @@ const TOPBAR_CSS = `
   border: 1px solid var(--separator, #e5e7eb);
   border-radius: 14px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
-  margin-bottom: 22px;
+  margin: 0;
   position: relative;
   box-sizing: border-box;
   user-select: none;
@@ -243,6 +269,19 @@ const TOPBAR_CSS = `
   gap: 12px;
   z-index: 2;
 }
+
+.db-topbar-shell { padding: 14px 18px 0; width: 100%; max-width: 1680px; margin-inline: auto; container-type: inline-size; }
+@media (min-width: 900px) { .db-topbar-region { margin-left: var(--sb-w, 72px); } }
+.db-topbar .db-count { padding: 1px 4px; border-radius: 99px; background: var(--accent); color: white; font-size: 10px; }
+@media (max-width: 899px) {
+  .db-topbar-region { position: sticky; top: 0; z-index: 40; }
+  .db-topbar-shell { padding: calc(var(--safe-top) + 6px) 8px 4px; background: var(--bg); }
+}
+@media (max-width: 600px) {
+  .db-topbar-right { gap: 2px; }
+  .db-topbar-divider { display: none; }
+}
+@media print { .db-topbar-shell { display: none; } }
 
 .db-topbar-iconbtn {
   position: relative;
@@ -384,10 +423,12 @@ const TOPBAR_CSS = `
   box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
 }
 
-@media (max-width: 860px) {
-  .db-topbar-center {
-    display: none;
-  }
+@container (max-width: 55rem) {
+  .db-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; gap: 0 8px; }
+  .db-topbar-left { grid-area: 1 / 1; align-self: end; }
+  .db-topbar-center { grid-area: 2 / 1; position: static; transform: none; justify-content: start; align-self: start; }
+  .db-topbar-time { font-size: 12px; color: var(--text-secondary); }
+  .db-topbar-right { grid-area: 1 / 2 / 3 / 3; }
 }
 
 @media (max-width: 600px) {
@@ -395,7 +436,7 @@ const TOPBAR_CSS = `
     padding: 0 12px;
     height: auto;
     min-height: 52px;
-    gap: 8px;
+    gap: 0 8px;
   }
   .db-topbar-identity {
     display: none;

@@ -21,6 +21,7 @@ import { useExerciseCategories } from "./categories"
 import { ExercisePicker } from "./ExercisePicker"
 import { ExerciseSheet } from "./ExerciseSheet"
 import { ExerciseThumb, loadOrgContext, supabase, uid } from "./shared"
+import { memberPlansHref } from "../../components/planRoutes"
 import { Avatar } from "../../components/ui"
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -884,17 +885,21 @@ function ExerciseRow({
 
 // ── Main Plan Builder Component ──────────────────────────────────────────────
 
-export function PlanBuilder({ programId, initial }: { programId?: string; initial?: PlanDraft }) {
+export function PlanBuilder({ programId, initial, member }: { programId?: string; initial?: PlanDraft; member?: Member }) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const isEdit = !!programId
 
-  const [plan, setPlan] = useState<PlanDraft>(initial ?? emptyPlan())
+  const [plan, setPlan] = useState<PlanDraft>(() => {
+    const draft = initial ?? emptyPlan()
+    return member?.primary_goal && VALID_GOALS_LIST.includes(member.primary_goal as WorkoutGoal)
+      ? { ...draft, goal: member.primary_goal as WorkoutGoal } : draft
+  })
   const [activeDay, setActiveDay] = useState(0)
   const [ctx, setCtx] = useState<{ orgId: string; accessToken: string; userId: string } | null>(null)
   const [exercises, setExercises] = useState<WorkoutExercise[]>([])
   const [members, setMembers] = useState<Member[]>([])
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null)
+  const [selectedMember, setSelectedMember] = useState<Member | null>(member ?? null)
   const [assignToMember, setAssignToMember] = useState(true)
   const [assignStartDate, setAssignStartDate] = useState("")
 
@@ -915,8 +920,8 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
 
     async function init() {
       const c = await loadOrgContext()
-      if (c) {
-        setCtx(c)
+      if (c && (!member || member.org_id === c.orgId)) setCtx(c)
+      if (c && !member) {
         const memberQuery = () => supabase
           .from("members")
           .select("id, org_id, full_name, phone, email, weight_kg, height_cm, sex, primary_goal, diet_type, job_activity, exercise_days_per_week, medical_conditions, notes")
@@ -948,6 +953,8 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
         if (searchParams.get("ai") === "1" && !programId) {
           setAiModalOpen(true)
         }
+      } else if (member && c?.orgId === member.org_id) {
+        setAiModalOpen(searchParams.get("ai") === "1")
       } else if (!programId) {
         setMembersError("Couldn't load your gym. Refresh the page to try again.")
         setMembersLoading(false)
@@ -958,7 +965,7 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
       if (data) setExercises(data as WorkoutExercise[])
     }
     init()
-  }, [searchParams, programId])
+  }, [searchParams, programId, member])
 
   const set = <K extends keyof PlanDraft>(k: K, v: PlanDraft[K]) => setPlan((p) => ({ ...p, [k]: v }))
 
@@ -1038,7 +1045,7 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
     try {
       const assignedId = selectedMember && assignToMember ? selectedMember.id : null
       const id = await persistPlan(plan, ctx.orgId, ctx.userId, programId, assignedId, assignStartDate)
-      router.push(`/dashboard/workouts/${id}`)
+      router.push(`/dashboard/workouts/${id}${origin}`)
     } catch (e: any) {
       setError(e instanceof Error ? e.message : "Couldn't save the plan")
       setSaving(false)
@@ -1046,13 +1053,16 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
   }
 
   const day = plan.days[activeDay]
-  const backHref = isEdit ? `/dashboard/workouts/${programId}` : "/dashboard/workouts"
+  const originMember = member?.id ?? searchParams.get("from_member")
+  const origin = originMember ? `?from_member=${encodeURIComponent(originMember)}` : ""
+  const plansHref = memberPlansHref("workouts", originMember)
+  const backHref = isEdit ? `/dashboard/workouts/${programId}${origin}` : plansHref
   const gt = goalTheme(plan.goal)
   const maxSplit = stats.split[0]?.[1] ?? 1
 
   return (
     <div
-      className="ps-page db wk pb"
+      className={member ? "pb member-plans-builder" : "ps-page db wk pb"}
       style={
         {
           ["--g1" as string]: gt.from,
@@ -1062,13 +1072,12 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
         } as React.CSSProperties
       }
     >
-      <DesignStyles />
-      <WorkoutStyles />
+      {!member && <><DesignStyles /><WorkoutStyles /></>}
       <style>{PB_CSS}</style>
 
       {/* Breadcrumbs */}
-      <div className="wk-crumbs">
-        <Link href="/dashboard/workouts">
+      {!member && <div className="wk-crumbs">
+        <Link href={plansHref}>
           <ChevronLeft size={16} /> Create plans
         </Link>
         {isEdit && (
@@ -1079,13 +1088,13 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
         )}
         <span>/</span>
         <b>{isEdit ? "Edit plan" : "New plan"}</b>
-      </div>
+      </div>}
 
       {/* Header */}
       <header className="wk-head">
         <div className="wk-title">
           <div>
-            <h1>{isEdit ? "Edit plan" : "Create plan"}</h1>
+            {member ? <h3 className="db-section-title">Create workout plan</h3> : <h1>{isEdit ? "Edit plan" : "Create plan"}</h1>}
             <p>
               {selectedMember
                 ? `Custom training plan for ${selectedMember.full_name}`
@@ -1108,12 +1117,12 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
         )}
       </header>
 
-      {error && <div className="pb-error">{error}</div>}
+      {(error || (member && membersError)) && <div className="pb-error" role="alert">{error || membersError}</div>}
 
       <div className="pb-layout">
         <div className="pb-main">
           {/* 1. SELECT MEMBER */}
-          {!isEdit && (
+          {!isEdit && !member && (
             <section className="pb-card pb-card--member">
               <div className="pb-card-h">
                 <div>
@@ -1184,7 +1193,7 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
           <section className="pb-card">
             <div className="pb-card-h">
               <div>
-                <h2>2. Select segments & plan options</h2>
+                <h2>{member ? "Plan options" : "2. Select segments & plan options"}</h2>
                 <p>Customize split, target goal, training level and duration</p>
               </div>
             </div>
@@ -1381,7 +1390,7 @@ export function PlanBuilder({ programId, initial }: { programId?: string; initia
           <section className="pb-card">
             <div className="pb-card-h">
               <div>
-                <h2>3. Training days & exercises</h2>
+                <h2>{member ? "Training days & exercises" : "3. Training days & exercises"}</h2>
                 <p>Pick a day, add exercises, and configure sets, reps, weight, and rest</p>
               </div>
             </div>

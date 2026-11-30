@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase"
 import { DIFFICULTY_LABELS, GOAL_LABELS, type WorkoutGoal, type Difficulty } from "@/lib/workout/types"
 import { formatDate } from "./ui"
 
-export type PlanArea = "workouts" | "diet"
+import type { PlanArea } from "./planRoutes"
 export const planTitles = { workouts: "Workout plans", diet: "Diet plans" }
 export const planTables = { workouts: "member_workout_programs", diet: "member_diet_plans" } as const
 
@@ -20,6 +20,8 @@ export async function readAllPages<T>(query: (start: number, end: number) => Pro
 
 export interface HistoryItem {
   id: string
+  memberId: string
+  memberName: string
   detailId: string | null
   title: string
   status: string
@@ -29,7 +31,7 @@ export interface HistoryItem {
   notes: string | null
 }
 
-const modes: Record<string, string> = { recipe: "Standard", protein_heavy: "Protein heavy", ingredient: "Simple foods", manual: "Built by hand" }
+const modes: Record<string, string> = { recipe: "Standard", protein_heavy: "Protein heavy", ingredient: "Simple foods" }
 
 function fact(label: string, value: string | number | null | undefined, unit = "") {
   return value == null || value === "" ? [] : [{ label, value: String(value) + unit }]
@@ -45,15 +47,24 @@ function schedule(start: string | null, end: string | null, days: number | null)
   return first + " – " + formatDate(until.toISOString(), { year: true })
 }
 
-export async function readHistory(area: PlanArea, orgId: string, memberId: string): Promise<HistoryItem[]> {
+function memberName(member: { full_name: string } | { full_name: string }[] | null) {
+  return (Array.isArray(member) ? member[0] : member)?.full_name || "Unknown member"
+}
+
+export async function readHistory(area: PlanArea, orgId: string): Promise<HistoryItem[]> {
   if (area === "diet") {
     const rows = await readAllPages((from, to) => supabase.from("member_diet_plans")
-      .select("id, status, created_at, start_date, valid_from, plan_mode, plan_days, version_number, target_kcal, target_protein_g, target_carbs_g, target_fat_g, coach_notes")
-      .eq("org_id", orgId).eq("member_id", memberId)
+      .select("id, member_id, member:members(full_name), status, created_at, start_date, valid_from, plan_mode, plan_days, version_number, target_kcal, target_protein_g, target_carbs_g, target_fat_g, coach_notes")
+      .eq("org_id", orgId)
       .order("created_at", { ascending: false }).order("id").range(from, to))
     return rows.map(p => ({
-      id: p.id, detailId: p.id, status: p.status, created: p.created_at,
-      title: [modes[p.plan_mode] ?? p.plan_mode ?? "Diet plan", p.version_number && `v${p.version_number}`].filter(Boolean).join(" · "),
+      id: p.id, memberId: p.member_id, memberName: memberName(p.member), detailId: p.id, status: p.status, created: p.created_at,
+      title: [
+        p.plan_days > 0 ? `${p.plan_days}-day diet plan` : "Diet plan",
+        modes[p.plan_mode],
+        p.target_kcal > 0 && `${p.target_kcal.toLocaleString("en-IN")} kcal/day`,
+        p.version_number && `v${p.version_number}`,
+      ].filter(Boolean).join(" · "),
       schedule: schedule(p.start_date ?? p.valid_from, null, p.plan_days),
       facts: [
         ...fact("Duration", p.plan_days, " days"),
@@ -67,13 +78,13 @@ export async function readHistory(area: PlanArea, orgId: string, memberId: strin
   }
   type Program = { id: string; name: string; goal: WorkoutGoal; difficulty: Difficulty; days_per_week: number; duration_weeks: number; notes: string | null }
   const rows = await readAllPages((from, to) => supabase.from("member_workout_programs")
-    .select("id, status, created_at, valid_from, valid_until, notes, program:workout_programs(id, name, goal, difficulty, days_per_week, duration_weeks, notes)")
-    .eq("org_id", orgId).eq("member_id", memberId)
+    .select("id, member_id, member:members(full_name), status, created_at, valid_from, valid_until, notes, program:workout_programs(id, name, goal, difficulty, days_per_week, duration_weeks, notes)")
+    .eq("org_id", orgId)
     .order("created_at", { ascending: false }).order("id").range(from, to))
   return rows.map(row => {
     const p = row.program as unknown as Program | null
     return {
-      id: row.id, detailId: p?.id ?? null, status: row.status, created: row.created_at, title: p?.name || "Workout plan",
+      id: row.id, memberId: row.member_id, memberName: memberName(row.member), detailId: p?.id ?? null, status: row.status, created: row.created_at, title: p?.name || "Workout plan",
       schedule: schedule(row.valid_from, row.valid_until, p ? p.duration_weeks * 7 : null),
       facts: p ? [
         ...fact("Goal", GOAL_LABELS[p.goal]),

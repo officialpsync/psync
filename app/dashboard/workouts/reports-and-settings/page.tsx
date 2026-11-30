@@ -208,7 +208,6 @@ function WorkoutsReportsAndSettingsContent() {
             <span>Reports & Settings</span>
           </div>
           <h1>Workout Reports & Settings</h1>
-          <p>Training program utilization, muscle targeting, routine splits, and workout builder parameters.</p>
         </div>
 
         <div className="wkt-head-actions">

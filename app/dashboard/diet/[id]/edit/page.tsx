@@ -2,9 +2,10 @@
 // app/dashboard/diet/[id]/edit/page.tsx
 
 import { useEffect, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Loader2, ChevronLeft, Salad } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import { memberOriginQuery } from "../../../components/planRoutes"
 import { BackLink, Segmented, Skeleton } from "../../../components/ui"
 import { DesignStyles } from "../../../components/DesignSystem"
 
@@ -29,6 +30,8 @@ const STATUS_OPTIONS = [
 export default function EditDietPlanPage() {
   const { id } = useParams() as { id: string }
   const router = useRouter()
+  const originMember = useSearchParams().get("from_member")
+  const origin = memberOriginQuery(originMember)
 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -84,7 +87,7 @@ export default function EditDietPlanPage() {
       })
       .eq("id", id)
     if (updateErr) { setError(updateErr.message); setSaving(false); return }
-    router.push(`/dashboard/diet/${id}`)
+    router.push(`/dashboard/diet/${id}${origin}`)
   }
 
   if (loading) {
@@ -118,7 +121,7 @@ export default function EditDietPlanPage() {
   return (
     <div className="ps-page ps-page--narrow db">
       <DesignStyles />
-      <button type="button" className="ps-back" onClick={() => router.push(`/dashboard/diet/${id}`)}>
+      <button type="button" className="ps-back" onClick={() => router.push(`/dashboard/diet/${id}${origin}`)}>
         <ChevronLeft size={20} />Back to plan
       </button>
 
@@ -242,7 +245,7 @@ export default function EditDietPlanPage() {
         <button
           type="button"
           className="ps-btn ps-btn--secondary"
-          onClick={() => router.push(`/dashboard/diet/${id}`)}
+          onClick={() => router.push(`/dashboard/diet/${id}${origin}`)}
         >
           Cancel
         </button>

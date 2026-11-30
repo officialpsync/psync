@@ -258,19 +258,15 @@ export default function ProductListingPage() {
   return (
     <div className="ps-page db">
       <DesignStyles />
+      <style>{PP_CSS}</style>
       {toast}
 
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24, gap: 16, flexWrap: "wrap" }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Marketing</span>
-          </div>
+        
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: "-0.02em" }}>
             Product Listing
           </h1>
-          <p style={{ margin: "4px 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Manage gym merchandise, protein supplements, training gear, and retail stock.
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
@@ -377,174 +373,63 @@ export default function ProductListingPage() {
         </select>
       </div>
 
-      {/* Products Table */}
-      <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
-        {filtered.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "56px 20px" }}>
-            <ShoppingBag size={36} style={{ color: "var(--text-tertiary)", margin: "0 auto 12px" }} />
-            <h3 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 4px" }}>No products found</h3>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13.5, margin: "0 0 16px" }}>
-              Add supplements, gym apparel, or energy drinks to your catalog.
-            </p>
-            <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
-              <Plus size={15} /> Add first product
-            </button>
-          </div>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, textAlign: "left" }}>
-              <thead>
-                <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--border)", color: "var(--text-secondary)", fontSize: 12.5, fontWeight: 650 }}>
-                  <th style={{ padding: "12px 16px" }}>Product</th>
-                  <th style={{ padding: "12px 14px" }}>Category</th>
-                  <th style={{ padding: "12px 14px" }}>SKU</th>
-                  <th style={{ padding: "12px 14px" }}>Price</th>
-                  <th style={{ padding: "12px 14px" }}>Inventory</th>
-                  <th style={{ padding: "12px 14px" }}>Status</th>
-                  <th style={{ padding: "12px 16px", textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((prod) => {
-                  const isOut = prod.stock === 0;
-                  const isLow = prod.stock > 0 && prod.stock <= 5;
+      {/* Products Cards */}
+      {filtered.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "56px 20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14 }}>
+          <ShoppingBag size={36} style={{ color: "var(--text-tertiary)", margin: "0 auto 12px" }} />
+          <h3 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 4px" }}>No products found</h3>
+          <p style={{ color: "var(--text-secondary)", fontSize: 13.5, margin: "0 0 16px" }}>
+            Add supplements, gym apparel, or energy drinks to your catalog.
+          </p>
+          <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
+            <Plus size={15} /> Add first product
+          </button>
+        </div>
+      ) : (
+        <div className="pp-grid">
+          {filtered.map((prod) => {
+            const isOut = prod.stock === 0;
+            const isLow = prod.stock > 0 && prod.stock <= 5;
 
-                  return (
-                    <tr key={prod.id} style={{ borderBottom: "1px solid var(--border)" }}>
-                      <td style={{ padding: "14px 16px" }}>
-                        <div style={{ fontWeight: 650, color: "var(--text-primary)" }}>{prod.name}</div>
-                        {prod.description && (
-                          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {prod.description}
-                          </div>
-                        )}
-                      </td>
+            return (
+              <div key={prod.id} className="pp-card">
+                <div className="pp-card-top">
+                  <span className="pp-cat">{prod.category}</span>
+                  <span className={`pp-status ${isOut ? "pp-status--out" : isLow ? "pp-status--low" : "pp-status--in"}`}>
+                    {isOut ? "Out of Stock" : isLow ? "Low Stock" : "In Stock"}
+                  </span>
+                </div>
 
-                      <td style={{ padding: "14px 14px" }}>
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 600,
-                            padding: "3px 8px",
-                            borderRadius: 6,
-                            background: "var(--surface-2)",
-                            color: "var(--text-secondary)",
-                          }}
-                        >
-                          {prod.category}
-                        </span>
-                      </td>
+                <div className="pp-card-name">{prod.name}</div>
+                {/* {prod.description && <div className="pp-card-desc">{prod.description}</div>} */}
 
-                      <td style={{ padding: "14px 14px", fontFamily: "monospace", fontSize: 12, color: "var(--text-tertiary)" }}>
-                        {prod.sku}
-                      </td>
+                <div className="pp-card-price">
+                  <span className="pp-price">₹{prod.price.toLocaleString("en-IN")}</span>
+                  {prod.costPrice ? <span className="pp-cost">Cost ₹{prod.costPrice.toLocaleString("en-IN")}</span> : null}
+                </div>
 
-                      <td style={{ padding: "14px 14px" }}>
-                        <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>
-                          ₹{prod.price.toLocaleString("en-IN")}
-                        </div>
-                        {prod.costPrice ? (
-                          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-                            Cost: ₹{prod.costPrice.toLocaleString("en-IN")}
-                          </div>
-                        ) : null}
-                      </td>
+                <div className="pp-card-stock">
+                  <span className="pp-sku">{prod.sku}</span>
+                  <div className="pp-stock-ctrl">
+                    <button type="button" className="pp-stock-btn" onClick={() => handleAdjustStock(prod.id, -1)} disabled={prod.stock === 0}>−</button>
+                    <span className={`pp-stock-num ${isOut ? "pp-stock-num--out" : isLow ? "pp-stock-num--low" : ""}`}>{prod.stock}</span>
+                    <button type="button" className="pp-stock-btn" onClick={() => handleAdjustStock(prod.id, 1)}>+</button>
+                  </div>
+                </div>
 
-                      <td style={{ padding: "14px 14px" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustStock(prod.id, -1)}
-                            disabled={prod.stock === 0}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 5,
-                              border: "1px solid var(--border)",
-                              background: "var(--surface)",
-                              cursor: prod.stock === 0 ? "not-allowed" : "pointer",
-                              display: "grid",
-                              placeItems: "center",
-                              fontSize: 13,
-                              fontWeight: 700,
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            -
-                          </button>
-                          <span style={{ fontWeight: 700, minWidth: 24, textAlign: "center", color: isOut ? "var(--red)" : isLow ? "var(--amber)" : "var(--text-primary)" }}>
-                            {prod.stock}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustStock(prod.id, 1)}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 5,
-                              border: "1px solid var(--border)",
-                              background: "var(--surface)",
-                              cursor: "pointer",
-                              display: "grid",
-                              placeItems: "center",
-                              fontSize: 13,
-                              fontWeight: 700,
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            +
-                          </button>
-                        </div>
-                      </td>
-
-                      <td style={{ padding: "14px 14px" }}>
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            padding: "3px 8px",
-                            borderRadius: 12,
-                            background: isOut
-                              ? "rgba(220, 38, 38, 0.12)"
-                              : isLow
-                              ? "rgba(245, 158, 11, 0.12)"
-                              : "rgba(34, 197, 94, 0.12)",
-                            color: isOut ? "var(--red)" : isLow ? "var(--amber)" : "var(--green)",
-                          }}
-                        >
-                          {isOut ? "Out of Stock" : isLow ? "Low Stock" : "In Stock"}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: "14px 16px", textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <button
-                            type="button"
-                            className="ps-btn ps-btn--secondary"
-                            style={{ height: 28, padding: "0 10px", fontSize: 12 }}
-                            onClick={() => handleOpenEdit(prod)}
-                          >
-                            <Edit3 size={13} /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="ps-btn ps-btn--secondary"
-                            style={{ height: 28, padding: "0 8px", color: "var(--red)" }}
-                            onClick={() => handleDelete(prod.id, prod.name)}
-                            title="Delete product"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                <div className="pp-card-actions">
+                  <button type="button" className="ps-btn ps-btn--secondary" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => handleOpenEdit(prod)}>
+                    <Edit3 size={13} /> Edit
+                  </button>
+                  <button type="button" className="ps-btn ps-btn--secondary" style={{ height: 28, padding: "0 8px", color: "var(--red)" }} onClick={() => handleDelete(prod.id, prod.name)} title="Delete product">
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Modal for Add / Edit */}
       {isModalOpen && (
@@ -718,3 +603,36 @@ export default function ProductListingPage() {
     </div>
   );
 }
+
+const PP_CSS = `
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.pp-card { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; transition: box-shadow 160ms, transform 160ms, border-color 160ms; }
+.pp-card:hover { border-color: var(--border-mid, #c9d8f0); box-shadow: 0 10px 24px -16px rgba(10,60,160,0.35); transform: translateY(-2px); }
+.pp-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pp-cat { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text-secondary); }
+.pp-status { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.pp-status--in { background: rgba(34,197,94,0.12); color: var(--green); }
+.pp-status--low { background: rgba(245,158,11,0.12); color: var(--amber); }
+.pp-status--out { background: rgba(220,38,38,0.12); color: var(--red); }
+.pp-card-name { font-size: 14.5px; font-weight: 700; color: var(--text-primary); line-height: 1.25; }
+.pp-card-desc { font-size: 12px; color: var(--text-tertiary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pp-card-price { display: flex; align-items: baseline; gap: 8px; }
+.pp-price { font-size: 17px; font-weight: 780; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.pp-cost { font-size: 11.5px; color: var(--text-tertiary); }
+.pp-card-stock { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.pp-sku { font-family: monospace; font-size: 11px; color: var(--text-tertiary); }
+.pp-stock-ctrl { display: inline-flex; align-items: center; gap: 4px; }
+.pp-stock-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.pp-stock-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.pp-stock-num { font-weight: 700; min-width: 24px; text-align: center; color: var(--text-primary); }
+.pp-stock-num--out { color: var(--red); }
+.pp-stock-num--low { color: var(--amber); }
+.pp-card-actions { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .pp-grid { grid-template-columns: 1fr; gap: 10px; }
+  .pp-card { padding: 12px 14px; }
+  .pp-card-actions .ps-btn { flex: 1; justify-content: center; }
+}
+html[data-theme="dark"] .pp-card, html.dark .pp-card { background: var(--surface) !important; border-color: var(--border) !important; }
+html[data-theme="dark"] .pp-card:hover, html.dark .pp-card:hover { border-color: var(--border-mid) !important; }
+`;
