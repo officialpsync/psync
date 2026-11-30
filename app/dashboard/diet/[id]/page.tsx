@@ -3,9 +3,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { ChevronRight, Check, Info, AlertTriangle, RefreshCw, Pencil, Loader2, X } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import { memberOriginQuery, memberPlansHref } from "../../components/planRoutes"
 import { BackLink, formatDate, Skeleton } from "../../components/ui"
 import { DesignStyles } from "../../components/DesignSystem"
 import { DietStyles } from "../components/DietTheme"
@@ -150,6 +151,8 @@ function DaySummary({ totals, targets }: { totals: Macros; targets?: Macros }) {
 
 export default function DietPlanViewPage() {
   const router = useRouter()
+  const originMember = useSearchParams().get("from_member")
+  const origin = memberOriginQuery(originMember)
   const { id } = useParams() as { id: string }
   const [plan, setPlan] = useState<PlanRow | null>(null)
   const [loading, setLoading] = useState(true)
@@ -258,7 +261,7 @@ export default function DietPlanViewPage() {
 
       if (error) { alert("Couldn't convert the plan: " + error.message); setConverting(false); return }
 
-      router.push(`/dashboard/diet/${plan.id}/build`)
+      router.push(`/dashboard/diet/${plan.id}/build${origin}`)
     } catch {
       alert("Something went wrong converting the plan. Try again.")
       setConverting(false)
@@ -300,7 +303,10 @@ export default function DietPlanViewPage() {
   const isManual = plan.plan_mode === "manual"
   const isLegacy = !isManual && (!pj.engine_version || Array.isArray(pj.weekly_plan))
   const memberName = plan.members?.full_name ?? "Member"
-  const regenerateHref = `/dashboard/diet/new?member_id=${plan.member_id}`
+  const back = originMember === plan.member_id
+    ? { href: memberPlansHref("diet", plan.member_id), label: "Diet plans" }
+    : { onClick: () => router.back(), label: "Back" }
+  const regenerateHref = memberPlansHref("diet", plan.member_id, true)
 
   // Manual plans use a different plan_json shape (manual_days) and don't have
   // the AI engine's weekly_plan/alternates/clinical-rules structure.
@@ -330,14 +336,14 @@ export default function DietPlanViewPage() {
     return (
       <div className="ps-page db dt">
         <DesignStyles /><DietStyles />
-        <BackLink onClick={() => router.back()} label="Back" />
+        <BackLink {...back} />
 
         <header className="db-header" style={{ alignItems: "flex-start" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <h1 className="db-title">{memberName}</h1>
               <span className="db-pill db-pill--purple">Manual</span>
-              {plan.status !== "active" && <span className="db-pill db-pill--muted">Older version</span>}
+              <span className="db-pill db-pill--muted" style={{ textTransform: "capitalize" }}>{plan.status}</span>
             </div>
             <div className="db-plan-meta">
               <span>{plan.plan_days}-day plan from {formatDate(plan.start_date)}</span>
@@ -346,7 +352,7 @@ export default function DietPlanViewPage() {
           </div>
           <div className="db-header-actions db-hide-sm">
             <Link href={`/dashboard/members/${plan.member_id}`} className="ps-btn ps-btn--secondary">View member</Link>
-            <Link href={`/dashboard/diet/${plan.id}/build`} className="ps-btn ps-btn--primary">
+            <Link href={`/dashboard/diet/${plan.id}/build${origin}`} className="ps-btn ps-btn--primary">
               <Pencil size={15} /> Edit plan
             </Link>
           </div>
@@ -408,7 +414,7 @@ export default function DietPlanViewPage() {
         <div className="db-actionbar-spacer" />
         <div className="ps-actionbar ps-actionbar--phone">
           <Link href={`/dashboard/members/${plan.member_id}`} className="ps-btn ps-btn--secondary">View member</Link>
-          <Link href={`/dashboard/diet/${plan.id}/build`} className="ps-btn ps-btn--primary">Edit plan</Link>
+          <Link href={`/dashboard/diet/${plan.id}/build${origin}`} className="ps-btn ps-btn--primary">Edit plan</Link>
         </div>
       </div>
     )
@@ -418,7 +424,17 @@ export default function DietPlanViewPage() {
     return (
       <div className="ps-page db dt">
         <DesignStyles /><DietStyles />
-        <BackLink onClick={() => router.back()} label="Back" />
+        <BackLink {...back} />
+        <header className="db-header">
+          <div>
+            <h1 className="db-title">{memberName}</h1>
+            <div className="db-plan-meta">
+              {plan.plan_days > 0 && <span>{plan.plan_days}-day diet plan</span>}
+              {plan.start_date && <span>Starts {formatDate(plan.start_date)}</span>}
+              <span style={{ textTransform: "capitalize" }}>{plan.status}</span>
+            </div>
+          </div>
+        </header>
         <div className="db-card db-pad">
           <div className="db-empty">
             <span className="db-empty-icon"><RefreshCw size={18} /></span>
@@ -531,7 +547,7 @@ export default function DietPlanViewPage() {
   return (
     <div className="ps-page db dt">
       <DesignStyles /><DietStyles />
-      <BackLink onClick={() => router.back()} label="Back" />
+      <BackLink {...back} />
 
       {/* Header */}
       <header className="db-header" style={{ alignItems: "flex-start" }}>

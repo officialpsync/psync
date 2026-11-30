@@ -21,6 +21,8 @@ import { createClient } from "@/lib/supabase";
 import { uploadToCloudflareR2 } from "@/lib/r2-client";
 import { Sheet } from "./Sheet";
 import { useRole } from "./useRole";
+import { readHiddenWidgetCount, OVERVIEW_PREFS_EVENT } from "./overviewPreferences";
+import { DashboardTopBar, useOverviewControls } from "./DashboardTopBar";
 import { SidebarStyles } from "./DesignSystem";
 import {
   applyBrand, cacheBrand, readCachedBrand, resolveBrand,
@@ -57,15 +59,15 @@ const PRODUCT_LISTING: NavItem  = { href: "/dashboard/marketing/products", label
 const MARKETING_REPORTS_SETTINGS: NavItem = { href: "/dashboard/marketing/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "leads" };
 
 // Nutrition (Section placed above Workouts)
-const DIET: NavItem       = { href: "/dashboard/diet", label: "Diet plans", icon: Salad, permKey: "diet" };
-const RECIPES: NavItem    = { href: "/dashboard/diet/recipes", label: "Recipe library", icon: ChefHat, permKey: "recipes" };
+const DIET: NavItem       = { href: "/dashboard/diet", label: "Create diet plans", icon: Salad, permKey: "diet" };
+const RECIPES: NavItem    = { href: "/dashboard/diet/recipes", label: "Food library", icon: ChefHat, permKey: "recipes" };
 const INGREDIENTS: NavItem = { href: "/dashboard/diet/ingredients", label: "Raw food library", icon: Carrot, permKey: "recipes" };
 const TEMPLATES: NavItem  = { href: "/dashboard/diet/templates", label: "Diet templates", icon: ClipboardList, permKey: "diet" };
 const NUTRITION_REPORTS_SETTINGS: NavItem = { href: "/dashboard/diet/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "diet" };
 
 // Workouts
-const EXERCISE_PLANS: NavItem     = { href: "/dashboard/workouts", label: "Create plans", icon: Dumbbell, permKey: "workouts" };
-const EXERCISES: NavItem          = { href: "/dashboard/workouts/exercises", label: "Exercises", icon: Library, permKey: "workouts" };
+const EXERCISE_PLANS: NavItem     = { href: "/dashboard/workouts", label: "Create exercise plans", icon: Dumbbell, permKey: "workouts" };
+const EXERCISES: NavItem          = { href: "/dashboard/workouts/exercises", label: "Exercise library", icon: Library, permKey: "workouts" };
 const EXERCISE_TEMPLATES: NavItem = { href: "/dashboard/workouts/templates", label: "Exercise templates", icon: ClipboardList, permKey: "workouts" };
 const WORKOUTS_REPORTS_SETTINGS: NavItem = { href: "/dashboard/workouts/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "workouts" };
 const WORKOUTS = EXERCISE_PLANS;
@@ -188,7 +190,7 @@ function visibleEntries(entries: NavEntry[], allowed: (i: NavItem) => boolean): 
    Workspace + brand
    ────────────────────────────────────────────────────────────────────────── */
 
-type Workspace = { name: string; branchName: string; email: string; role: string; logo: string | null; orgId: string | null };
+type Workspace = { userName?: string; name: string; branchName: string; email: string; role: string; logo: string | null; orgId: string | null };
 
 function formatRoleName(role?: string | null): string {
   if (!role) return "Owner";
@@ -200,13 +202,12 @@ function formatRoleName(role?: string | null): string {
  * dashboard page, so the brand is live everywhere, not only after visiting Settings.
  */
 function useWorkspace() {
-  const [ws, setWs] = useState<Workspace | null>(() => {
-    const cachedLogo = readCachedOrgLogo();
-    return cachedLogo ? { name: "My gym", branchName: "Main Branch", email: "", role: "owner", logo: cachedLogo, orgId: null } : null;
-  });
+  const [ws, setWs] = useState<Workspace | null>(null);
 
   // Apply the last known theme before paint so navigation never flashes defaults.
   useLayoutEffect(() => {
+    const cachedLogo = readCachedOrgLogo();
+    if (cachedLogo) setWs({ name: "My gym", branchName: "Main Branch", email: "", role: "owner", logo: cachedLogo, orgId: null });
     const t = getStoredTheme();
     applyTheme(t);
     const cached = readCachedBrand();
@@ -225,12 +226,15 @@ function useWorkspace() {
         .eq("user_id", user.id)
         .single();
 
+      const meta = user.user_metadata;
+      let userName = [meta?.name, meta?.full_name, meta?.username, meta?.first_name, user.email?.split("@")[0]]
+        .find((value): value is string => typeof value === "string" && !!value.trim())?.trim();
       let name = "My gym";
       let branchName = "Main Branch";
       let logo: string | null = readCachedOrgLogo();
       const orgId = roleData?.org_id ?? null;
       if (roleData) {
-        const [{ data: org }, { data: branchData }] = await Promise.all([
+        const [{ data: org }, { data: branchData }, { data: staff }] = await Promise.all([
           supabase
             .from("organizations")
             .select("name, logo_url, brand, brand_color")
@@ -243,7 +247,11 @@ function useWorkspace() {
             .order("created_at")
             .limit(1)
             .maybeSingle(),
+          supabase.from("staff").select("name").eq("org_id", roleData.org_id)
+            .or(user.email ? `user_id.eq.${user.id},email.eq.${user.email}` : `user_id.eq.${user.id}`)
+            .order("created_at", { ascending: false }).limit(1).maybeSingle(),
         ]);
+        if (staff?.name?.trim()) userName = staff.name.trim();
         if (org?.name) name = org.name;
         if (branchData?.name) branchName = branchData.name;
         if (org?.logo_url !== undefined) {
@@ -257,6 +265,7 @@ function useWorkspace() {
         }
       }
       if (alive) setWs({
+        userName,
         name,
         branchName,
         logo,
@@ -463,7 +472,8 @@ function AppNav() {
   const role = useRole();
   const sb = useAutoSidebar();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const { editing, setTab, toggleEditing } = useOverviewControls();
+  const [hiddenCount, setHiddenCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDark, setIsDark] = useState(false);
 
@@ -572,11 +582,15 @@ function AppNav() {
   useEffect(() => { setMoreOpen(false); }, [pathname]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    const sync = () => setHiddenCount(readHiddenWidgetCount(role));
+    sync();
+    window.addEventListener(OVERVIEW_PREFS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(OVERVIEW_PREFS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [role]);
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -794,30 +808,6 @@ function AppNav() {
         </div>
       </aside>
 
-      {/* ---------- Phone / tablet top bar ---------- */}
-      <header className="ps-topbar db-sb-top" data-scrolled={scrolled}>
-        <Link href="/dashboard" className="db-sb-top-brand">
-          <Mark key={ws?.logo ?? "none"} logo={ws?.logo ?? null} onUploadClick={handleMarkUploadClick} />
-          <span className="db-sb-top-name db-sb-truncate">{ws?.name ?? "\u00a0"}</span>
-        </Link>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button
-            type="button"
-            className="db-sb-iconbtn"
-            onClick={handleToggleTheme}
-            aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-          >
-            {isDark ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
-          </button>
-          {showSettings && (
-            <Link href={SETTINGS.href} className="db-sb-iconbtn" aria-label="Settings">
-              <Settings size={19} aria-hidden />
-            </Link>
-          )}
-        </div>
-      </header>
-
       {/* ---------- Phone / tablet tab bar ---------- */}
       <nav className="ps-tabbar db-sb-tabs" aria-label="Main navigation">
         {tabs.map(({ item, label }) => {
@@ -850,6 +840,9 @@ function AppNav() {
       {/* ---------- More sheet ---------- */}
       <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title={ws?.name ?? "Menu"} description={formatRoleName(ws?.role)}>
         <div className="db-sb-more">
+          {ws?.orgId && <button type="button" className="db-sb-row" onClick={handleMarkUploadClick}>
+            <Pencil size={16} aria-hidden />Change gym logo
+          </button>}
           {sections.map((section) => {
             const isOpen = openSections[section.title] ?? true;
             return (
@@ -959,6 +952,14 @@ function AppNav() {
           </div>
         </div>
       </Sheet>
+      <div className="db-topbar-region">
+        <div className="db-topbar-shell">
+          <DashboardTopBar userName={ws?.userName} orgName={ws?.name} logoUrl={ws?.logo}
+            orgId={ws?.orgId} isDark={isDark} onToggleTheme={handleToggleTheme}
+            editing={editing} onToggleEditing={toggleEditing}
+            onOpenCustomize={() => setTab("widgets")} hiddenWidgetsCount={hiddenCount} />
+        </div>
+      </div>
     </>
   );
 }

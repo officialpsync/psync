@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react"
 import type { Equipment } from "@/lib/workout/types"
 import {
   Plus, Search, Dumbbell, Library, Tags, Video, Pencil, Copy, Archive, ArchiveRestore, Trash2, Check, Loader2,
-  ImageIcon, LayoutGrid, Rows3,
+  ImageIcon, LayoutGrid, Rows3, List, ChevronRight,
 } from "lucide-react"
 import { WorkoutStyles, MUSCLE_COLOR } from "../components/WorkoutTheme"
 import { DesignStyles } from "../../components/DesignSystem"
@@ -53,7 +53,39 @@ function ExerciseCard({ ex, cats, onOpen }: { ex: WorkoutExercise; cats: Categor
   )
 }
 
-// ── Detail sheet ─────────────────────────────────────────────────────────────
+function ExerciseRow({ ex, cats, onOpen }: { ex: WorkoutExercise; cats: CategoriesApi; onOpen: () => void }) {
+  const [failed, setFailed] = useState(false)
+  const src = exerciseImage(ex)
+  const mc = MUSCLE_COLOR[ex.muscle_group] ?? "#8e8e93"
+  const archived = ex.is_active === false
+  return (
+    <button type="button" className="xl-row" data-archived={archived} onClick={onOpen} style={{ ["--mc" as string]: mc } as React.CSSProperties}>
+      <span className="xl-row-thumb">
+        {src && !failed
+          ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+          : <span className="xl-row-noimg"><Dumbbell size={18} strokeWidth={1.8} /></span>}
+      </span>
+      <span className="xl-row-main">
+        <span className="xl-row-name">{ex.name}</span>
+        <span className="xl-row-meta">
+          <span className="xl-row-muscle">{MUSCLE_GROUP_LABELS[ex.muscle_group] ?? ex.muscle_group}</span>
+          <span className="xl-row-dot">·</span>
+          <span>{EQUIPMENT_LABELS[ex.equipment] ?? ex.equipment}</span>
+          <span className="xl-row-dot">·</span>
+          <span>{MOVEMENT_LABELS[ex.movement_type] ?? ex.movement_type}</span>
+        </span>
+        <span className="xl-row-cats"><CategoryTags slugs={ex.category} cats={cats} max={3} /></span>
+      </span>
+      <span className="xl-row-flags">
+        {archived ? <span className="xl-row-flag xl-row-flag--arch">Archived</span>
+          : ex.org_id ? <span className="xl-row-flag xl-row-flag--mine">Yours</span>
+          : <span className="xl-row-flag">Built-in</span>}
+        {ex.video_url && <span className="xl-row-video" aria-label="Has video"><Video size={12} /></span>}
+      </span>
+      <ChevronRight size={16} className="xl-row-chev" />
+    </button>
+  )
+}
 
 function ExerciseDetail({ ex, open, onClose, cats, busy, onEdit, onCustomize, onToggleArchive }: {
   ex: WorkoutExercise | null; open: boolean; onClose: () => void; cats: CategoriesApi; busy: boolean
@@ -237,7 +269,12 @@ export default function ExercisesPage() {
   const [equipment, setEquipment] = useState<Equipment | "all">("all")
   const [mediaOnly, setMediaOnly] = useState(false)
   const [sort, setSort] = useState<"name" | "mine" | "recent">("name")
-  const [dense, setDense] = useState(false)
+   const [layout, setLayout] = useState<"grid" | "list">("list")
+   const LAYOUT_KEY = "psync.exercises.layout"
+   useEffect(() => {
+     try { const v = localStorage.getItem(LAYOUT_KEY); if (v === "grid" || v === "list") setLayout(v) } catch { /* ignore */ }
+   }, [])
+   function changeLayout(l: "grid" | "list") { setLayout(l); try { localStorage.setItem(LAYOUT_KEY, l) } catch { /* ignore */ } }
 
   const [detail, setDetail] = useState<WorkoutExercise | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -328,7 +365,7 @@ export default function ExercisesPage() {
       <header className="wk-head">
         <div className="wk-title">
           <div>
-            <h1>Exercises</h1>
+            <h1>Exercise Library</h1>
           </div>
         </div>
         <div className="wk-actions">
@@ -373,9 +410,9 @@ export default function ExercisesPage() {
             <option value="all">All equipment</option>
             {(Object.keys(EQUIPMENT_LABELS) as Equipment[]).map((k) => <option key={k} value={k}>{EQUIPMENT_LABELS[k]}</option>)}
           </select>
-          <div className="wk-seg" aria-label="Card size">
-            <button type="button" aria-pressed={!dense} onClick={() => setDense(false)} aria-label="Large cards"><LayoutGrid size={15} /></button>
-            <button type="button" aria-pressed={dense} onClick={() => setDense(true)} aria-label="Compact cards"><Rows3 size={15} /></button>
+          <div className="wk-seg" aria-label="Layout">
+            <button type="button" aria-pressed={layout === "grid"} onClick={() => changeLayout("grid")} aria-label="Grid"><LayoutGrid size={15} /></button>
+            <button type="button" aria-pressed={layout === "list"} onClick={() => changeLayout("list")} aria-label="List"><List size={15} /></button>
           </div>
           {anyFilter && (
             <button
@@ -407,22 +444,28 @@ export default function ExercisesPage() {
         </div>
       </div>
 
-      {loading ? (
-        <div className="xl-grid" data-dense={dense}>{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} w="100%" h={dense ? 190 : 260} r={18} />)}</div>
-      ) : filtered.length === 0 ? (
-        <div className="wk-empty">
-          <span className="wk-empty-icon"><Dumbbell size={20} /></span>
-          <strong>{source === "mine" && stats.mine === 0 ? "No exercises of your own yet" : "No exercises match"}</strong>
-          <p>{source === "mine" && stats.mine === 0 ? "Create one, or customize a built-in exercise." : "Try another search, muscle or category."}</p>
-          <button type="button" className="ps-btn ps-btn--primary ps-btn--sm" onClick={() => openForm("create", null)}><Plus size={14} /> New exercise</button>
-        </div>
-      ) : (
-        <div className="xl-grid" data-dense={dense}>
-          {filtered.map((ex) => (
-            <ExerciseCard key={ex.id} ex={ex} cats={cats} onOpen={() => { setDetail(ex); setDetailOpen(true) }} />
-          ))}
-        </div>
-      )}
+       {loading ? (
+         <div className={layout === "list" ? "xl-list" : "xl-grid"}>{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} w="100%" h={layout === "list" ? 56 : 260} r={layout === "list" ? 0 : 18} />)}</div>
+       ) : filtered.length === 0 ? (
+         <div className="wk-empty">
+           <span className="wk-empty-icon"><Dumbbell size={20} /></span>
+           <strong>{source === "mine" && stats.mine === 0 ? "No exercises of your own yet" : "No exercises match"}</strong>
+           <p>{source === "mine" && stats.mine === 0 ? "Create one, or customize a built-in exercise." : "Try another search, muscle or category."}</p>
+           <button type="button" className="ps-btn ps-btn--primary ps-btn--sm" onClick={() => openForm("create", null)}><Plus size={14} /> New exercise</button>
+         </div>
+       ) : layout === "list" ? (
+         <div className="xl-list">
+           {filtered.map((ex) => (
+             <ExerciseRow key={ex.id} ex={ex} cats={cats} onOpen={() => { setDetail(ex); setDetailOpen(true) }} />
+           ))}
+         </div>
+       ) : (
+         <div className="xl-grid">
+           {filtered.map((ex) => (
+             <ExerciseCard key={ex.id} ex={ex} cats={cats} onOpen={() => { setDetail(ex); setDetailOpen(true) }} />
+           ))}
+         </div>
+       )}
 
       <ExerciseDetail
         ex={detail} open={detailOpen} onClose={() => setDetailOpen(false)} cats={cats} busy={busy}
@@ -488,4 +531,45 @@ html[data-theme="dark"] .xl-card, html.dark .xl-card {
 html[data-theme="dark"] .xl-cover, html.dark .xl-cover {
   background: var(--surface-2) !important;
 }
+
+/* list view */
+.xl-list { display: flex; flex-direction: column; gap: 0; background: var(--surface, #fff); border: 1px solid var(--wk-line); border-radius: 18px; overflow: hidden; }
+.xl-row { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: none; border-bottom: 1px solid var(--wk-line); background: transparent; font: inherit; text-align: left; cursor: pointer; color: var(--text-primary); width: 100%; transition: background 120ms, border-left-color 120ms; border-left: 3px solid transparent; min-height: 44px; }
+.xl-row:last-child { border-bottom: none; }
+.xl-row:hover { background: var(--fill, rgba(0,0,0,0.03)); border-left-color: var(--mc, var(--accent)); }
+.xl-row[data-archived="true"] { opacity: 0.55; }
+.xl-row-thumb { width: 32px; height: 32px; border-radius: 8px; overflow: hidden; flex-shrink: 0; background: var(--surface-2, #eef2f8); display: grid; place-items: center; color: var(--mc); }
+.xl-row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xl-row-noimg { display: grid; place-items: center; color: var(--mc); opacity: 0.6; }
+.xl-row-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+.xl-row-name { font-size: 13.5px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; flex-shrink: 0; }
+.xl-row-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; color: var(--text-tertiary); min-width: 0; }
+.xl-row-muscle { color: var(--mc); font-weight: 650; }
+.xl-row-dot { color: var(--border); }
+.xl-row-cats { display: flex; gap: 3px; flex-wrap: wrap; margin-left: 4px; }
+.xl-row-cats .db-cat { font-size: 10px; height: 16px; padding: 0 6px; }
+.xl-row-flags { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.xl-row-flag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 7px; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2, #f0f2f5); color: var(--text-secondary); border: 1px solid var(--wk-line); }
+.xl-row-flag--mine { background: var(--accent-dim, #e8f1ff); color: var(--accent); border-color: transparent; }
+.xl-row-flag--arch { background: #1c1c1e; color: #fff; border-color: transparent; }
+.xl-row-video { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,0.55); color: #fff; }
+.xl-row-chev { color: var(--text-tertiary); flex-shrink: 0; width: 14px; height: 14px; }
+.xl-row-skel { height: 44px; border-bottom: 1px solid var(--wk-line); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: xl-shimmer 1.2s linear infinite; }
+@keyframes xl-shimmer { to { background-position: -200% 0; } }
+@media (max-width: 900px) {
+  .xl-row-name { max-width: none; }
+  .xl-row-main { flex-wrap: wrap; gap: 4px; }
+  .xl-row-cats { display: none; }
+}
+@media (max-width: 640px) {
+  .xl-list { border-radius: 14px; }
+  .xl-row { padding: 6px 10px; gap: 8px; min-height: 40px; }
+  .xl-row-thumb { width: 28px; height: 28px; }
+  .xl-row-meta { font-size: 10.5px; }
+  .xl-row-flag { font-size: 9px; padding: 1px 5px; }
+  .xl-row-name { font-size: 13px; }
+}
+html[data-theme="dark"] .xl-list, html.dark .xl-list { background: var(--surface) !important; border-color: var(--border) !important; }
+html[data-theme="dark"] .xl-row, html.dark .xl-row { border-bottom-color: var(--border) !important; }
+html[data-theme="dark"] .xl-row:hover, html.dark .xl-row:hover { background: rgba(255,255,255,0.03) !important; }
 `

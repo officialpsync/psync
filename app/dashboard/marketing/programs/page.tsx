@@ -240,9 +240,6 @@ export default function MarketingProgramsPage() {
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: "-0.02em" }}>
             Marketing Programs
           </h1>
-          <p style={{ margin: "4px 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Campaigns, seasonal challenges, and promotional packages designed to attract and retain members.
-          </p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
@@ -252,7 +249,7 @@ export default function MarketingProgramsPage() {
       </header>
 
       {/* KPI Stats Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14, marginBottom: 24 }}>
+      {/* <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14, marginBottom: 24 }}>
         <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: "16px 18px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>Active Campaigns</span>
@@ -279,7 +276,7 @@ export default function MarketingProgramsPage() {
           <div style={{ fontSize: 26, fontWeight: 700, color: "var(--text-primary)" }}>{programs.length}</div>
           <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>Created in catalog</div>
         </div>
-      </div>
+      </div> */}
 
       {/* Filter and Search Bar */}
       <div
@@ -417,12 +414,6 @@ export default function MarketingProgramsPage() {
                   <Tag size={14} />
                   <span>{p.offer}</span>
                 </div>
-
-                {p.description && (
-                  <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "0 0 12px", lineHeight: 1.45, flex: 1 }}>
-                    {p.description}
-                  </p>
-                )}
 
                 {/* Progress towards enrollment goal */}
                 <div style={{ marginBottom: 14 }}>

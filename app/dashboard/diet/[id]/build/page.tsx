@@ -3,9 +3,10 @@
 // Manual diet plan builder — gym owner assembles meals from recipe library day by day
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Beef, Check, ChevronDown, ChevronUp, Droplet, Flame, Loader2, Plus, Search, Trash2, Wheat, X } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import { memberOriginQuery, memberPlansHref } from "../../../components/planRoutes"
 import { BackLink, formatDate, Skeleton, useToast } from "../../../components/ui"
 import { Sheet } from "../../../components/Sheet"
 import { DesignStyles } from "../../../components/DesignSystem"
@@ -336,6 +337,8 @@ function DayTotalsBar({ slots }: { slots: MealSlot[] }) {
 
 export default function ManualPlanBuilderPage() {
   const router = useRouter()
+  const originMember = useSearchParams().get("from_member")
+  const origin = memberOriginQuery(originMember)
   const { id } = useParams() as { id: string }
   const { toast, show } = useToast()
 
@@ -482,14 +485,14 @@ export default function ManualPlanBuilderPage() {
       if (error) { show("Could not save the plan. Try again.", "error"); return }
       if (publish) {
         show("Plan published", "success")
-        router.push(`/dashboard/diet/${id}`)
+        router.push(`/dashboard/diet/${id}${origin}`)
       } else {
         show("Draft saved", "success")
       }
     } finally {
       setSaving(false)
     }
-  }, [meta, days, id, router, show])
+  }, [meta, days, id, router, show, origin])
 
   // ── Grouped slots for current day ─────────────────────────────────────────
 
@@ -528,7 +531,7 @@ export default function ManualPlanBuilderPage() {
     return (
       <div className="ps-page db dt">
         <DesignStyles /><DietStyles />
-        <BackLink onClick={() => router.back()} label="Back" />
+        <BackLink href={originMember ? memberPlansHref("diet", originMember) : undefined} onClick={originMember ? undefined : () => router.back()} label={originMember ? "Diet plans" : "Back"} />
         <div className="db-card db-pad">
           <div className="db-empty">
             <div className="db-empty-title">Plan not found</div>
@@ -543,7 +546,7 @@ export default function ManualPlanBuilderPage() {
   return (
     <div className="ps-page db dt">
       <DesignStyles /><DietStyles />
-      <BackLink onClick={() => router.back()} label="Back" />
+      <BackLink href={originMember ? memberPlansHref("diet", originMember) : undefined} onClick={originMember ? undefined : () => router.back()} label={originMember ? "Diet plans" : "Back"} />
 
       <header className="db-header">
         <div style={{ minWidth: 0 }}>

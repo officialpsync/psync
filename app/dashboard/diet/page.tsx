@@ -1,5 +1,5 @@
-import { PlanMemberPicker } from "../components/PlanMemberPicker"
+import { MemberPlansPage } from "../components/MemberPlansPage"
 
 export default function PlansPage() {
-  return <PlanMemberPicker area="diet" />
+  return <MemberPlansPage area="diet" />
 }

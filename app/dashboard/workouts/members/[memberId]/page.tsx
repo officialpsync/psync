@@ -1,6 +1,7 @@
-import { MemberPlanHistory } from "../../../components/MemberPlanHistory"
+import { redirect } from "next/navigation"
+import { memberPlansHref } from "../../../components/planRoutes"
 
 export default async function MemberPlansPage({ params }: { params: Promise<{ memberId: string }> }) {
   const { memberId } = await params
-  return <MemberPlanHistory key={memberId} area="workouts" memberId={memberId} />
+  redirect(memberPlansHref("workouts", memberId))
 }

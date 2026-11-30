@@ -93,7 +93,7 @@ export default function ExerciseTemplatesPage() {
   const [level, setLevel] = useState<Difficulty | "all">("all")
   const [days, setDays] = useState<number | "all">("all")
   const [sort, setSort] = useState<Sort>("name")
-  const [layout, setLayout] = useState<Layout>("grid")
+   const [layout, setLayout] = useState<Layout>("list")
   const [busyId, setBusyId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -300,7 +300,7 @@ export default function ExerciseTemplatesPage() {
 const WL_CSS = `
 .wl-clear { flex: 0 0 auto; border: none; background: none; font: inherit; font-size: 13px; font-weight: 650; color: var(--accent); cursor: pointer; padding: 0 6px; }
 .wl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-.wl-grid[data-layout="list"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.wl-grid[data-layout="list"] { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 
 .wl-card { display: flex; flex-direction: column; background: var(--surface, #fff); border: 1px solid var(--wk-line); border-radius: 18px; overflow: hidden; transition: box-shadow 160ms, transform 160ms; color: var(--text-primary); }
 .wl-card:hover { box-shadow: var(--shadow-md, 0 14px 30px -16px rgba(15,23,42,0.35)); transform: translateY(-2px); }
@@ -326,14 +326,17 @@ const WL_CSS = `
 .wl-icon-btn { width: 32px; height: 32px; border-radius: 9px; border: none; background: none; display: grid; place-items: center; color: var(--text-tertiary); cursor: pointer; text-decoration: none; }
 .wl-icon-btn:hover { background: var(--surface-3, #eef0f4); color: var(--text-primary); }
 
-.wl-card[data-layout="list"] { flex-direction: row; align-items: stretch; border-radius: 14px; }
+.wl-card[data-layout="list"] { flex-direction: row; align-items: stretch; border-radius: 12px; min-height: 0; }
 .wl-card[data-layout="list"]:hover { transform: none; }
 .wl-card[data-layout="list"] .wl-link { flex-direction: row; align-items: center; }
-.wl-card[data-layout="list"] .wl-band { width: 6px; height: auto; align-self: stretch; padding: 0; }
+.wl-card[data-layout="list"] .wl-band { width: 5px; height: auto; align-self: stretch; padding: 0; }
 .wl-card[data-layout="list"] .wl-band > * { display: none; }
-.wl-card[data-layout="list"] .wl-body { flex-direction: row; align-items: center; gap: 16px; padding: 12px 16px; flex: 1; min-width: 0; }
-.wl-card[data-layout="list"] .wl-body h3 { flex: 1; min-width: 0; font-size: 15px; }
-.wl-card[data-layout="list"] .wl-foot { border-top: none; border-left: 1px solid var(--wk-line); }
+.wl-card[data-layout="list"] .wl-body { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.wl-card[data-layout="list"] .wl-body h3 { flex: 1 1 180px; min-width: 0; font-size: 14px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wl-card[data-layout="list"] .wl-foot { border-top: none; border-left: 1px solid var(--wk-line); padding: 8px 10px; gap: 4px; flex-shrink: 0; }
+.wl-card[data-layout="list"] .wl-tags { flex: 0 0 auto; }
+.wl-card[data-layout="list"] .wl-stats { flex: 0 0 auto; gap: 10px; font-size: 12px; }
+.wl-card[data-layout="list"] .wl-notes { display: none; }
 
 @media (max-width: 900px) {
   .wl-card[data-layout="list"] .wl-body { flex-wrap: wrap; gap: 8px; }

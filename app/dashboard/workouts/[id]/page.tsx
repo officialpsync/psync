@@ -4,10 +4,11 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import {
   ChevronLeft, Dumbbell, Pencil, Copy, Loader2, StickyNote, CalendarDays, Clock, Layers, Users, Printer, Timer, Wrench, Activity,
 } from "lucide-react"
+import { memberPlansHref } from "../../components/planRoutes"
 import { DesignStyles } from "../../components/DesignSystem"
 import { Skeleton } from "../../components/ui"
 import {
@@ -30,6 +31,9 @@ function itemSeconds(it: WorkoutProgramItem) {
 export default function WorkoutPlanViewPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
+  const memberId = useSearchParams().get("from_member")
+  const plansHref = memberPlansHref("workouts", memberId)
+  const editHref = `/dashboard/workouts/${id}/edit${memberId ? `?from_member=${encodeURIComponent(memberId)}` : ""}`
   const [prog, setProg] = useState<WorkoutProgram | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -111,7 +115,7 @@ export default function WorkoutPlanViewPage() {
     return (
       <div className="ps-page db wk">
         <DesignStyles /><WorkoutStyles />
-        <div className="wk-crumbs"><Link href="/dashboard/workouts"><ChevronLeft size={16} /> Create plans</Link></div>
+        <div className="wk-crumbs"><Link href={plansHref}><ChevronLeft size={16} /> Create plans</Link></div>
         <div className="wk-empty"><span className="wk-empty-icon"><Dumbbell size={20} /></span><strong>Plan not found</strong><p>It may have been deleted.</p></div>
       </div>
     )
@@ -128,7 +132,7 @@ export default function WorkoutPlanViewPage() {
       <style>{WV_CSS}</style>
 
       <div className="wk-crumbs">
-        <Link href="/dashboard/workouts"><ChevronLeft size={16} /> Create plans</Link>
+        <Link href={plansHref}><ChevronLeft size={16} /> Create plans</Link>
         <span>/</span><b>{prog.name}</b>
       </div>
 
@@ -151,7 +155,7 @@ export default function WorkoutPlanViewPage() {
                 <button type="button" className="wv-glass" onClick={duplicate} disabled={cloning}>
                   {cloning ? <Loader2 size={15} className="ps-spin" /> : <Copy size={15} />}<span>Duplicate</span>
                 </button>
-                <Link href={`/dashboard/workouts/${id}/edit`} className="wv-glass wv-glass--solid"><Pencil size={15} /><span>Edit plan</span></Link>
+                <Link href={editHref} className="wv-glass wv-glass--solid"><Pencil size={15} /><span>Edit plan</span></Link>
               </>
             ) : (
               <button type="button" className="wv-glass wv-glass--solid" onClick={duplicate} disabled={cloning}>
@@ -191,7 +195,7 @@ export default function WorkoutPlanViewPage() {
             <div className="wk-empty">
               <span className="wk-empty-icon"><Dumbbell size={20} /></span>
               <strong>No training days yet</strong>
-              {isOwn && <Link href={`/dashboard/workouts/${id}/edit`} className="ps-btn ps-btn--primary ps-btn--sm">Add days</Link>}
+              {isOwn && <Link href={editHref} className="ps-btn ps-btn--primary ps-btn--sm">Add days</Link>}
             </div>
           )}
         </div>

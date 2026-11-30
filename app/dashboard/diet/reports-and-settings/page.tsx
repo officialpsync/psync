@@ -209,7 +209,6 @@ function NutritionReportsAndSettingsContent() {
             <span>Reports & Settings</span>
           </div>
           <h1>Nutrition Reports & Settings</h1>
-          <p>Meal plan utilization, macro distributions, calorie targets, and dietary guidelines.</p>
         </div>
 
         <div className="nut-head-actions">
