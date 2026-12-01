@@ -2,7 +2,7 @@
 // app/dashboard/marketing/programs/page.tsx
 // Marketing programs, transformation challenges, and promotional campaigns dashboard.
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Sparkles, Plus, Search, Calendar, Users, Tag, ArrowUpRight,
@@ -12,7 +12,11 @@ import {
 import { DesignStyles } from "../../components/DesignSystem";
 import { useToast } from "../../components/ui";
 
+import { CatalogImageField, useCatalogImage } from "../components/CatalogImage";
+import { useMarketingCatalog } from "../components/useMarketingCatalog";
+
 interface MarketingProgram {
+  imageUrl?: string;
   id: string;
   name: string;
   category: "Transformation" | "Promotional" | "Referral" | "Seasonal" | "Corporate";
@@ -86,11 +90,13 @@ const DEFAULT_PROGRAMS: MarketingProgram[] = [
   },
 ];
 
-const STORAGE_KEY = "psync.marketing.programs.v1";
-
 export default function MarketingProgramsPage() {
   const { toast, show } = useToast();
-  const [programs, setPrograms] = useState<MarketingProgram[]>([]);
+  const catalog = useMarketingCatalog("programs", DEFAULT_PROGRAMS);
+  const programs = catalog.items;
+  const image = useCatalogImage("programs");
+  const [editorVersion, setEditorVersion] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -104,30 +110,10 @@ export default function MarketingProgramsPage() {
     status: "active",
   });
 
-  // Load programs from localStorage or default
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        setPrograms(JSON.parse(saved));
-      } else {
-        setPrograms(DEFAULT_PROGRAMS);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PROGRAMS));
-      }
-    } catch {
-      setPrograms(DEFAULT_PROGRAMS);
-    }
-  }, []);
-
-  function savePrograms(list: MarketingProgram[]) {
-    setPrograms(list);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch { /* ignore */ }
-  }
-
   // Open modal for new
   function handleOpenCreate() {
+    setEditorVersion(catalog.version);
+    image.reset();
     setEditingProgram(null);
     setForm({
       name: "",
@@ -147,13 +133,16 @@ export default function MarketingProgramsPage() {
 
   // Open modal for edit
   function handleOpenEdit(prog: MarketingProgram) {
+    setEditorVersion(catalog.version);
+    image.reset(prog.imageUrl);
     setEditingProgram(prog);
     setForm({ ...prog });
     setIsModalOpen(true);
   }
 
   // Handle Save
-  function handleSave() {
+  async function handleSave() {
+    if (saving || catalog.busy) return;
     if (!form.name?.trim()) {
       show("Program name is required", "error");
       return;
@@ -163,39 +152,56 @@ export default function MarketingProgramsPage() {
       return;
     }
 
-    if (editingProgram) {
-      const updated = programs.map((p) =>
-        p.id === editingProgram.id ? ({ ...p, ...form } as MarketingProgram) : p
-      );
-      savePrograms(updated);
-      show(`Updated "${form.name}"`);
-    } else {
-      const newProgram: MarketingProgram = {
-        id: "prog-" + Date.now(),
-        name: form.name.trim(),
-        category: form.category || "Promotional",
-        offer: form.offer.trim(),
-        promoCode: form.promoCode?.trim().toUpperCase(),
-        startDate: form.startDate || new Date().toISOString().slice(0, 10),
-        endDate: form.endDate || "",
-        targetAudience: form.targetAudience?.trim() || "All members",
-        description: form.description?.trim() || "",
-        status: form.status || "active",
-        enrolledCount: Number(form.enrolledCount) || 0,
-        goalCount: Number(form.goalCount) || 50,
-      };
-      savePrograms([newProgram, ...programs]);
-      show(`Created program "${newProgram.name}"`);
+    if (editorVersion !== catalog.version) {
+      show("The catalog changed. Reopen the item to edit the latest version.", "error");
+      return;
     }
-    setIsModalOpen(false);
+    setSaving(true);
+    try {
+      const imageUrl = await image.persist();
+      if (editingProgram) {
+        const updated = programs.map((p) =>
+          p.id === editingProgram.id ? ({ ...p, ...form, imageUrl } as MarketingProgram) : p
+        );
+        await catalog.save(updated, editorVersion);
+        show(`Updated "${form.name}"`);
+      } else {
+        const newProgram: MarketingProgram = {
+          id: "prog-" + crypto.randomUUID(),
+          imageUrl,
+          name: form.name.trim(),
+          category: form.category || "Promotional",
+          offer: form.offer.trim(),
+          promoCode: form.promoCode?.trim().toUpperCase(),
+          startDate: form.startDate || new Date().toISOString().slice(0, 10),
+          endDate: form.endDate || "",
+          targetAudience: form.targetAudience?.trim() || "All members",
+          description: form.description?.trim() || "",
+          status: form.status || "active",
+          enrolledCount: Number(form.enrolledCount) || 0,
+          goalCount: Number(form.goalCount) || 50,
+        };
+        await catalog.save([newProgram, ...programs], editorVersion);
+        show(`Created program "${newProgram.name}"`);
+      }
+      setIsModalOpen(false);
+    } catch (error) {
+      show(error instanceof Error ? error.message : "Could not save this item.", "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
   // Delete
-  function handleDelete(id: string, name: string) {
+  async function handleDelete(id: string, name: string) {
     if (!confirm(`Delete program "${name}"?`)) return;
     const remaining = programs.filter((p) => p.id !== id);
-    savePrograms(remaining);
-    show(`Deleted "${name}"`);
+    try {
+      await catalog.save(remaining, catalog.version);
+      show(`Deleted "${name}"`);
+    } catch (error) {
+      show(error instanceof Error ? error.message : "Could not delete this item.", "error");
+    }
   }
 
   // Copy Promo Code
@@ -242,7 +248,7 @@ export default function MarketingProgramsPage() {
           </h1>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
+          <button type="button" className="ps-btn ps-btn--primary" disabled={!catalog.ready || catalog.busy} onClick={handleOpenCreate}>
             <Plus size={16} strokeWidth={2.4} /> <span>Create Program</span>
           </button>
         </div>
@@ -333,14 +339,21 @@ export default function MarketingProgramsPage() {
       </div>
 
       {/* Programs Grid */}
-      {filtered.length === 0 ? (
+      {catalog.ready && catalog.hasLegacy && (
+        <button className="ps-btn ps-btn--secondary ps-btn--sm" type="button" disabled={catalog.busy}
+          onClick={() => catalog.importLegacy().catch(error => show(error.message, "error"))}>
+          Import this browser’s programs
+        </button>
+      )}
+      {catalog.error && <p role="alert">{catalog.error} <button type="button" onClick={catalog.refresh}>Retry</button></p>}
+      {!catalog.ready ? (catalog.error ? null : <p role="status">Loading programs…</p>) : filtered.length === 0 ? (
         <div style={{ textAlign: "center", padding: "56px 20px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14 }}>
           <Sparkles size={36} style={{ color: "var(--text-tertiary)", margin: "0 auto 12px" }} />
           <h3 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 4px" }}>No marketing programs found</h3>
           <p style={{ color: "var(--text-secondary)", fontSize: 13.5, margin: "0 0 16px" }}>
             Create campaigns and transformation challenges to attract prospective members.
           </p>
-          <button type="button" className="ps-btn ps-btn--primary" onClick={handleOpenCreate}>
+          <button type="button" className="ps-btn ps-btn--primary" disabled={!catalog.ready || catalog.busy} onClick={handleOpenCreate}>
             <Plus size={15} /> Create your first program
           </button>
         </div>
@@ -406,6 +419,7 @@ export default function MarketingProgramsPage() {
                   </span>
                 </div>
 
+                {p.imageUrl && <img className="catalog-card-image" src={p.imageUrl} alt={p.name} loading="lazy" style={{ marginBottom: 10 }} />}
                 <h3 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 6px", color: "var(--text-primary)" }}>
                   {p.name}
                 </h3>
@@ -465,7 +479,7 @@ export default function MarketingProgramsPage() {
                     type="button"
                     className="ps-btn ps-btn--secondary"
                     style={{ height: 30, padding: "0 10px", fontSize: 12.5 }}
-                    onClick={() => handleOpenEdit(p)}
+                    disabled={catalog.busy} onClick={() => handleOpenEdit(p)}
                   >
                     <Edit3 size={13} /> Edit
                   </button>
@@ -473,7 +487,7 @@ export default function MarketingProgramsPage() {
                     type="button"
                     className="ps-btn ps-btn--secondary"
                     style={{ height: 30, padding: "0 8px", color: "var(--red)" }}
-                    onClick={() => handleDelete(p.id, p.name)}
+                    disabled={catalog.busy} onClick={() => handleDelete(p.id, p.name)}
                     title="Delete program"
                   >
                     <Trash2 size={13} />
@@ -497,7 +511,7 @@ export default function MarketingProgramsPage() {
             zIndex: 1000,
             padding: 16,
           }}
-          onClick={() => setIsModalOpen(false)}
+          onClick={() => { if (!saving) setIsModalOpen(false); }}
         >
           <div
             style={{
@@ -519,14 +533,15 @@ export default function MarketingProgramsPage() {
               </h3>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => { if (!saving) setIsModalOpen(false); }}
                 style={{ background: "none", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <fieldset disabled={saving} style={{ display: "flex", flexDirection: "column", gap: 14, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <CatalogImageField label="Program" draft={image} />
               <div>
                 <label style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 4, color: "var(--text-secondary)" }}>
                   Program Name *
@@ -679,7 +694,7 @@ export default function MarketingProgramsPage() {
                 <button
                   type="button"
                   className="ps-btn ps-btn--secondary"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => { if (!saving) setIsModalOpen(false); }}
                 >
                   Cancel
                 </button>
@@ -688,10 +703,10 @@ export default function MarketingProgramsPage() {
                   className="ps-btn ps-btn--primary"
                   onClick={handleSave}
                 >
-                  {editingProgram ? "Save Changes" : "Create Program"}
+                  {saving ? "Saving…" : editingProgram ? "Save Changes" : "Create Program"}
                 </button>
               </div>
-            </div>
+            </fieldset>
           </div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { readAllPages, withDateBounds, type DateBounds } from "@/lib/reportDateRange"
 import { supabase } from "@/lib/supabase"
 import { DIFFICULTY_LABELS, GOAL_LABELS, type WorkoutGoal, type Difficulty } from "@/lib/workout/types"
 import { formatDate } from "./ui"
@@ -6,17 +7,7 @@ import type { PlanArea } from "./planRoutes"
 export const planTitles = { workouts: "Workout plans", diet: "Diet plans" }
 export const planTables = { workouts: "member_workout_programs", diet: "member_diet_plans" } as const
 
-export async function readAllPages<T>(query: (start: number, end: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
-  const rows: T[] = []
-  const size = 250
-  while (true) {
-    const { data, error } = await query(rows.length, rows.length + size - 1)
-    if (error) throw error
-    if (!data?.length) return rows
-    rows.push(...data)
-    if (data.length < size) return rows
-  }
-}
+export { readAllPages } from "@/lib/reportDateRange"
 
 export interface HistoryItem {
   id: string
@@ -51,11 +42,11 @@ function memberName(member: { full_name: string } | { full_name: string }[] | nu
   return (Array.isArray(member) ? member[0] : member)?.full_name || "Unknown member"
 }
 
-export async function readHistory(area: PlanArea, orgId: string): Promise<HistoryItem[]> {
+export async function readHistory(area: PlanArea, orgId: string, bounds: DateBounds = null): Promise<HistoryItem[]> {
   if (area === "diet") {
-    const rows = await readAllPages((from, to) => supabase.from("member_diet_plans")
+    const rows = await readAllPages((from, to) => withDateBounds(supabase.from("member_diet_plans")
       .select("id, member_id, member:members(full_name), status, created_at, start_date, valid_from, plan_mode, plan_days, version_number, target_kcal, target_protein_g, target_carbs_g, target_fat_g, coach_notes")
-      .eq("org_id", orgId)
+      .eq("org_id", orgId), "created_at", bounds)
       .order("created_at", { ascending: false }).order("id").range(from, to))
     return rows.map(p => ({
       id: p.id, memberId: p.member_id, memberName: memberName(p.member), detailId: p.id, status: p.status, created: p.created_at,
@@ -77,9 +68,9 @@ export async function readHistory(area: PlanArea, orgId: string): Promise<Histor
     }))
   }
   type Program = { id: string; name: string; goal: WorkoutGoal; difficulty: Difficulty; days_per_week: number; duration_weeks: number; notes: string | null }
-  const rows = await readAllPages((from, to) => supabase.from("member_workout_programs")
+  const rows = await readAllPages((from, to) => withDateBounds(supabase.from("member_workout_programs")
     .select("id, member_id, member:members(full_name), status, created_at, valid_from, valid_until, notes, program:workout_programs(id, name, goal, difficulty, days_per_week, duration_weeks, notes)")
-    .eq("org_id", orgId)
+    .eq("org_id", orgId), "created_at", bounds)
     .order("created_at", { ascending: false }).order("id").range(from, to))
   return rows.map(row => {
     const p = row.program as unknown as Program | null

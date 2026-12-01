@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, Suspense } from "react";
+import { useRef, useEffect, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,8 @@ import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from "recharts";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Avatar, Skeleton, useToast } from "../../components/ui";
@@ -55,13 +57,15 @@ const CHART_PALETTE = ["#0a84ff", "#30b0c7", "#34c759", "#ff9f0a", "#af52de", "#
 
 function MarketingReportsAndSettingsContent() {
   const roleData = useRole();
+  const { bounds } = useReportRange();
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const { show } = useToast();
 
   const initialTab = searchParams.get("tab") === "settings" ? "settings" : "reports";
   const [activeTab, setActiveTab] = useState<"reports" | "settings">(initialTab);
-  const [period, setPeriod] = useState<"7d" | "30d" | "90d">("30d");
 
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [avgPlanPrice, setAvgPlanPrice] = useState(0);
@@ -72,22 +76,26 @@ function MarketingReportsAndSettingsContent() {
   useEffect(() => {
     if (!roleData.org_id) return;
 
+    const controller = new AbortController();
+    setReportError(false);
+
     async function load() {
       setLoading(true);
       try {
         // Query real leads and real plans from Supabase
         const [leadsRes, plansRes] = await Promise.all([
-          supabase
-            .from("leads")
-            .select("id, full_name, phone, email, status, source, created_at")
-            .eq("org_id", roleData.org_id)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("membership_plans")
-            .select("price_paise")
-            .eq("org_id", roleData.org_id)
-            .eq("is_active", true),
+          reportRows(() => withDateBounds(supabase
+              .from("leads")
+              .select("id, full_name, phone, email, status, source, created_at")
+              .eq("org_id", roleData.org_id)
+              .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
+          reportRows(() => supabase
+              .from("membership_plans")
+              .select("price_paise")
+              .eq("org_id", roleData.org_id)
+              .eq("is_active", true), controller.signal),
         ]);
+        if (controller.signal.aborted) return;
 
         if (leadsRes.error) throw leadsRes.error;
         setLeads(leadsRes.data || []);
@@ -98,6 +106,8 @@ function MarketingReportsAndSettingsContent() {
           setAvgPlanPrice(avg);
         }
 
+        if (settingsOrg.current === roleData.org_id) return;
+        settingsOrg.current = roleData.org_id;
         const savedSettings = localStorage.getItem(`psync_marketing_settings_${roleData.org_id}`);
         if (savedSettings) {
           try {
@@ -105,14 +115,17 @@ function MarketingReportsAndSettingsContent() {
           } catch {}
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
+        setReportError(true);
         console.error("Marketing reports load error:", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     load();
-  }, [roleData.org_id]);
+    return () => controller.abort();
+  }, [roleData.org_id, bounds]);
 
   const handleSaveSettings = () => {
     if (!roleData.org_id) return;
@@ -183,7 +196,7 @@ function MarketingReportsAndSettingsContent() {
       `"${l.email || "--"}"`,
       `"${l.status || "new"}"`,
       `"${l.source || "--"}"`,
-      `"${new Date(l.created_at).toLocaleDateString()}"`,
+      `"${new Date(l.created_at).toLocaleDateString("en-IN", { timeZone: "UTC" })}"`,
     ]);
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
     const encodedUri = encodeURI(csvContent);
@@ -208,12 +221,12 @@ function MarketingReportsAndSettingsContent() {
         </div>
 
         <div className="mrk-head-actions">
+          {activeTab === "reports" && <DateRangeFilter />}
           {activeTab === "reports" && (
             <button
               type="button"
               className="ps-btn ps-btn--secondary ps-btn--sm"
-              onClick={handleExport}
-              disabled={leads.length === 0}
+              onClick={handleExport} disabled={loading || reportError || leads.length === 0}
             >
               <Download size={14} />
               <span>Export CSV</span>
@@ -267,7 +280,9 @@ function MarketingReportsAndSettingsContent() {
         </div>
       </div>
 
-      {activeTab === "reports" ? (
+      {activeTab === "reports" && loading ? <div role="status" aria-label="Loading report"><Skeleton w="100%" h={120} /></div>
+        : activeTab === "reports" && reportError ? <p role="alert">Could not load this date range.</p>
+        : activeTab === "reports" ? (
         <div className="mrk-content">
           {/* KPIs */}
           <div className="mrk-kpis">
@@ -479,7 +494,7 @@ const MRK_CSS = `
 .mrk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .mrk-head h1 { font-size: 26px; font-weight: 750; margin: 0 0 4px; letter-spacing: -0.02em; }
 .mrk-head p { margin: 0; font-size: 13.5px; color: var(--text-tertiary); }
-.mrk-head-actions { display: flex; align-items: center; gap: 10px; }
+.mrk-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .mrk-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 .mrk-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }

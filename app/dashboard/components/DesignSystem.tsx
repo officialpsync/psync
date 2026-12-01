@@ -1153,8 +1153,6 @@ export const SIDEBAR_CSS = `
   transition:color 140ms ease,background 140ms ease;
 }
 .db-sb-label-btn:hover{color:var(--sidebar-muted);background:var(--sidebar-hover-bg)}
-.db-sb-label-caret{transition:transform 200ms var(--sb-ease);color:var(--sidebar-faint);flex:none}
-.db-sb-label-btn[aria-expanded="false"] .db-sb-label-caret{transform:rotate(-90deg)}
 
 .db-sb-section-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms var(--sb-ease)}
 .db-sb-section-body[data-open="true"]{grid-template-rows:1fr}
@@ -1163,9 +1161,12 @@ export const SIDEBAR_CSS = `
 }
 .db-sb-section-body[data-open="true"] .db-sb-section-inner{visibility:visible;transition-delay:0s}
 
-/* In the rail the section title becomes a short rule, so groups stay distinct. */
-.db-sb-label::after{content:"";position:absolute;left:10px;width:24px;top:50%;height:1px;background:var(--sidebar-border,rgba(60,60,67,.12));opacity:0;transition:opacity 140ms ease}
-.db-sb[data-open="false"] .db-sb-label::after{opacity:1}
+.db-sb[data-state="rail"] .db-sb-label-btn,
+.db-sb[data-state="rail"] .db-sb-item{
+  width:calc(var(--sb-rail) - 28px);height:38px;padding:0;justify-content:center;
+  border-radius:var(--radius-md,12px);color:var(--sidebar-muted);
+}
+.db-sb[data-state="rail"] .db-sb-group{gap:0}
 .db-sb-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 
 /* Nav is used 100+ times a day: no slide, no fade. Instant state, press feedback only. */
@@ -1182,14 +1183,15 @@ export const SIDEBAR_CSS = `
 .db-sb-item:active{transform:scale(.98)}
 .db-sb-item[aria-current="page"],
 .db-sb-parent[data-has-active="true"][aria-expanded="false"],
-.db-sb[data-open="false"] .db-sb-parent[data-has-active="true"]{
+.db-sb .db-sb-label-btn[data-has-active="true"][aria-expanded="false"],
+.db-sb[data-state="rail"] .db-sb-item[aria-current="page"]{
   background:var(--sidebar-active-bg);color:var(--sidebar-active-fg);font-weight:600;
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sidebar-active-fg) 12%,transparent);
 }
 /* Accent tick on the sidebar's left edge: the "you are here" cue that survives the rail. */
 .db-sb-item[aria-current="page"]:not(.db-sb-item--sub)::before,
 .db-sb-parent[data-has-active="true"][aria-expanded="false"]::before,
-.db-sb[data-open="false"] .db-sb-parent[data-has-active="true"]::before{
+.db-sb-label-btn[data-has-active="true"][aria-expanded="false"]::before{
   content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--sidebar-active-fg);
 }
 .db-sb-parent[data-has-active="true"][aria-expanded="true"]{color:var(--sidebar-fg)}
@@ -1212,7 +1214,7 @@ export const SIDEBAR_CSS = `
 .db-sb-sublist::before{content:"";position:absolute;left:22px;top:4px;bottom:4px;width:1px;background:var(--sidebar-border,rgba(60,60,67,.12))}
 .db-sb-item--sub{height:34px;padding:0 10px 0 41px;font-size:13px}
 
-.db-sb-item:focus-visible,.db-sb-brand:focus-visible,.db-sb-iconbtn:focus-visible{
+.db-sb-label-btn:focus-visible,.db-sb-item:focus-visible,.db-sb-brand:focus-visible,.db-sb-iconbtn:focus-visible{
   outline:2px solid var(--sidebar-active-fg,var(--accent));outline-offset:1px;
 }
 
@@ -1268,7 +1270,10 @@ export const SIDEBAR_CSS = `
 
 /* ── "More" sheet ────────────────────────────────────────────────────── */
 .db-sb-more{display:flex;flex-direction:column;gap:18px;padding-bottom:8px;font-family:var(--font-sans,inherit)}
-.db-sb-group-title{padding:0 4px 6px;font-size:12px;font-weight:600;color:var(--text-tertiary)}
+.db-sb-group-title{
+  display:block;width:100%;padding:6px 0;border:0;background:transparent;
+  font:inherit;color:inherit;text-align:left;cursor:pointer;
+}
 .db-sb-group-list{list-style:none;margin:0;padding:0;overflow:hidden;background:var(--fill);border-radius:var(--radius-lg,16px)}
 .db-sb-group-list li + li{border-top:1px solid var(--separator,rgba(60,60,67,.12))}
 .db-sb-row{
@@ -1277,6 +1282,7 @@ export const SIDEBAR_CSS = `
   color:var(--text-primary);text-decoration:none;cursor:pointer;
   -webkit-tap-highlight-color:transparent;touch-action:manipulation;
 }
+.db-sb-row[aria-current="page"]{background:var(--sidebar-active-bg);color:var(--sidebar-active-fg);font-weight:600}
 .db-sb-row:active{background:var(--fill-strong,rgba(118,118,128,.16))}
 .db-sb-row-icon{flex:none;color:var(--accent)}
 .db-sb-row-chev{flex:none;margin-left:auto;color:var(--text-tertiary)}
@@ -1289,7 +1295,7 @@ export const SIDEBAR_CSS = `
 /* Reduced motion: no sliding or rotating. Opacity fades stay, they aid comprehension. */
 @media (prefers-reduced-motion:reduce){
   .ps-sidebar.db-sb,.ps-sidebar.db-sb[data-open="true"]{transition:none}
-  .db-sb-sub,.db-sb-caret,.db-sb-sublist,.db-sb-section-body,.db-sb-label-caret{transition:none}
+  .db-sb-sub,.db-sb-caret,.db-sb-sublist,.db-sb-section-body{transition:none}
   .db-sb-brand:active,.db-sb-item:active,.db-sb-iconbtn:active,.db-sb-tab:active{transform:none}
 }
 

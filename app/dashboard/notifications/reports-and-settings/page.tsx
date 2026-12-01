@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useRef, useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   SlidersHorizontal, BarChart3, Settings, ShieldCheck, CheckCircle2,
@@ -11,6 +11,8 @@ import {
   BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip,
   PieChart, Pie, Cell, Legend
 } from "recharts";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds, withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -47,6 +49,9 @@ const CHART_COLORS = ["#25D366", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6"];
 
 export default function NotificationsReportsAndSettingsPage() {
   const roleData = useRole();
+  const { bounds } = useReportRange();
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
   const { show } = useToast();
 
   const [activeTab, setActiveTab] = useState<"reports" | "settings">("reports");
@@ -65,6 +70,9 @@ export default function NotificationsReportsAndSettingsPage() {
   useEffect(() => {
     if (!roleData.org_id) return;
 
+    const controller = new AbortController();
+    setReportError(false);
+
     async function loadData() {
       setLoading(true);
       try {
@@ -74,11 +82,12 @@ export default function NotificationsReportsAndSettingsPage() {
           { data: appNotifsPref },
           { data: settingsPref },
         ] = await Promise.all([
-          supabase.from("members").select("id, phone, whatsapp_number").eq("org_id", roleData.org_id),
+          reportRows(() => withDateBounds(supabase.from("members").select("id, phone, whatsapp_number").eq("org_id", roleData.org_id), "created_at", bounds), controller.signal),
           supabase.from("ps_layout_prefs").select("value").eq("org_id", roleData.org_id).eq("scope", "wa_notification_logs").maybeSingle(),
           supabase.from("ps_layout_prefs").select("value").eq("org_id", roleData.org_id).eq("scope", "app_notifications").maybeSingle(),
           supabase.from("ps_layout_prefs").select("value").eq("org_id", roleData.org_id).eq("scope", "notification_global_settings").maybeSingle(),
         ]);
+        if (controller.signal.aborted) return;
 
         const mems = membersData || [];
         setTotalMembers(mems.length);
@@ -88,10 +97,13 @@ export default function NotificationsReportsAndSettingsPage() {
         const waLogs: any[] = (waLogsPref?.value && Array.isArray(waLogsPref.value)) ? waLogsPref.value : [];
         const appNotifs: any[] = (appNotifsPref?.value && Array.isArray(appNotifsPref.value)) ? appNotifsPref.value : [];
 
-        setWaLogsCount(waLogs.length);
-        setAppNotifsCount(appNotifs.length);
+        const dispatches = waLogs.filter(log => withinRange(log.created_at, bounds));
+        const announcements = appNotifs.filter(log => withinRange(log.created_at, bounds));
+        setWaLogsCount(dispatches.length);
+        setAppNotifsCount(announcements.length);
 
-        if (settingsPref?.value && typeof settingsPref.value === "object") {
+        if (settingsOrg.current !== roleData.org_id && settingsPref?.value && typeof settingsPref.value === "object") {
+          settingsOrg.current = roleData.org_id;
           setSettings({ ...DEFAULT_GLOBAL_SETTINGS, ...settingsPref.value });
         }
 
@@ -100,11 +112,11 @@ export default function NotificationsReportsAndSettingsPage() {
           "WhatsApp Receipts": 0,
           "Due Reminders": 0,
           "Welcome Notes": 0,
-          "App Announcements": appNotifs.length,
+          "App Announcements": announcements.length,
           "Custom Broadcasts": 0,
         };
 
-        waLogs.forEach((l) => {
+        dispatches.forEach((l) => {
           if (l.template_type === "receipt") counts["WhatsApp Receipts"]++;
           else if (l.template_type === "due_reminder") counts["Due Reminders"]++;
           else if (l.template_type === "welcome") counts["Welcome Notes"]++;
@@ -117,14 +129,17 @@ export default function NotificationsReportsAndSettingsPage() {
 
         setCategoryBreakdown(breakdown);
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setReportError(true);
         console.error("Error loading notification settings and reports:", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     loadData();
-  }, [roleData.org_id]);
+    return () => controller.abort();
+  }, [roleData.org_id, bounds]);
 
   // Save Settings
   const handleSaveSettings = async () => {
@@ -171,6 +186,7 @@ export default function NotificationsReportsAndSettingsPage() {
           </p>
         </div>
 
+        {activeTab === "reports" && <DateRangeFilter />}
         {activeTab === "settings" && (
           <button
             onClick={handleSaveSettings}
@@ -234,8 +250,8 @@ export default function NotificationsReportsAndSettingsPage() {
         </button>
       </div>
 
-      {/* TAB: REPORTS */}
-      {activeTab === "reports" && (
+      {reportError && activeTab === "reports" && <p role="alert">Could not load this date range.</p>}
+      {activeTab === "reports" && !reportError && (
         <>
           {/* KPI Cards */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 28 }}>

@@ -7,6 +7,8 @@ import {
   Info, Sparkles, CheckCircle2, Megaphone, Users, Clock, X,
   RefreshCw, ShieldAlert, Tag
 } from "lucide-react";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -159,9 +161,12 @@ export default function AppNotificationsPage() {
     }
   };
 
+  const { bounds } = useReportRange();
+  const ranged = useMemo(() => notifications.filter(item => withinRange(item.created_at, bounds)), [notifications, bounds]);
+
   // Filtered list
   const filteredNotifications = useMemo(() => {
-    return notifications.filter((item) => {
+    return ranged.filter((item) => {
       const matchesSearch =
         searchQuery === "" ||
         item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -169,7 +174,7 @@ export default function AppNotificationsPage() {
       const matchesPriority = priorityFilter === "all" || item.priority === priorityFilter;
       return matchesSearch && matchesPriority;
     });
-  }, [notifications, searchQuery, priorityFilter]);
+  }, [ranged, searchQuery, priorityFilter]);
 
   const priorityStyles = {
     info: { bg: "rgba(59, 130, 246, 0.12)", color: "#2563eb", border: "rgba(59, 130, 246, 0.25)", label: "Info / Notice" },
@@ -196,6 +201,8 @@ export default function AppNotificationsPage() {
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangeFilter />
         <button
           onClick={() => setIsModalOpen(true)}
           style={{
@@ -216,6 +223,7 @@ export default function AppNotificationsPage() {
           <Plus size={16} />
           <span>New In-App Announcement</span>
         </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -228,7 +236,7 @@ export default function AppNotificationsPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : notifications.length}
+            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : ranged.length}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Broadcast notices visible in portal
@@ -258,7 +266,7 @@ export default function AppNotificationsPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : notifications.filter((n) => n.priority === "urgent").length}
+            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : ranged.filter((n) => n.priority === "urgent").length}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             High-priority banners active
@@ -409,7 +417,7 @@ export default function AppNotificationsPage() {
                       </span>
                       <span style={{ fontSize: 12, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 4 }}>
                         <Clock size={12} />
-                        {new Date(notif.created_at).toLocaleString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {new Date(notif.created_at).toLocaleString("en-IN", { timeZone: "UTC", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                       </span>
                     </div>
 

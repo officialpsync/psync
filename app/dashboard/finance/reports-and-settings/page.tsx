@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, Suspense } from "react";
+import { useRef, useEffect, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,8 @@ import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from "recharts";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds, withPaymentDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast, formatINR } from "../../components/ui";
@@ -48,6 +50,9 @@ const CHART_PALETTE = ["#0a84ff", "#30b0c7", "#34c759", "#ff9f0a", "#af52de", "#
 
 function FinanceReportsAndSettingsContent() {
   const roleData = useRole();
+  const { bounds } = useReportRange();
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const { show } = useToast();
@@ -68,6 +73,9 @@ function FinanceReportsAndSettingsContent() {
   useEffect(() => {
     if (!roleData.org_id) return;
 
+    const controller = new AbortController();
+    setReportError(false);
+
     async function load() {
       setLoading(true);
       try {
@@ -76,20 +84,21 @@ function FinanceReportsAndSettingsContent() {
           { data: membersData },
           { data: orgData }
         ] = await Promise.all([
-          supabase
-            .from("payments")
-            .select("id, amount_paise, total_paise, method, status, paid_at, created_at, memberships(membership_plans(name))")
-            .eq("org_id", roleData.org_id),
-          supabase
-            .from("members")
-            .select("id, outstanding_balance_paise")
-            .eq("org_id", roleData.org_id),
+          reportRows(() => withPaymentDateBounds(supabase
+              .from("payments")
+              .select("id, amount_paise, total_paise, method, status, paid_at, created_at, memberships(membership_plans(name))")
+              .eq("org_id", roleData.org_id), bounds), controller.signal),
+          reportRows(() => withDateBounds(supabase
+              .from("members")
+              .select("id, outstanding_balance_paise")
+              .eq("org_id", roleData.org_id), "created_at", bounds), controller.signal),
           supabase
             .from("organizations")
             .select("gst_number, gst_rate")
             .eq("id", roleData.org_id)
             .single(),
         ]);
+        if (controller.signal.aborted) return;
 
         const payments = paymentsData || [];
         const members = membersData || [];
@@ -102,34 +111,15 @@ function FinanceReportsAndSettingsContent() {
         const totalDues = members.reduce((acc, m) => acc + (m.outstanding_balance_paise || 0), 0);
         setPendingPaise(totalDues);
 
-        // Calculate dynamic last 6 months collection buckets
-        const monthsNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const now = new Date();
-        const sixMonths: { month: string; year: number; monthIdx: number; collected: number }[] = [];
-
-        for (let i = 5; i >= 0; i--) {
-          const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-          sixMonths.push({
-            month: monthsNames[d.getMonth()],
-            year: d.getFullYear(),
-            monthIdx: d.getMonth(),
-            collected: 0,
-          });
+        const collections = new Map<string, number>();
+        for (const payment of paidPayments) {
+          const date = payment.paid_at || payment.created_at;
+          if (!date) continue;
+          const month = new Date(date).toISOString().slice(0, 7);
+          collections.set(month, (collections.get(month) ?? 0) + (payment.total_paise || payment.amount_paise || 0));
         }
-
-        paidPayments.forEach((p) => {
-          const dateStr = p.paid_at || p.created_at;
-          if (!dateStr) return;
-          const pDate = new Date(dateStr);
-          const pMonth = pDate.getMonth();
-          const pYear = pDate.getFullYear();
-          const bucket = sixMonths.find((m) => m.monthIdx === pMonth && m.year === pYear);
-          if (bucket) {
-            bucket.collected += Math.round((p.total_paise || p.amount_paise || 0) / 100);
-          }
-        });
-
-        setMonthlyRevenueData(sixMonths.map((m) => ({ month: m.month, collected: m.collected })));
+        setMonthlyRevenueData([...collections].sort(([a], [b]) => a.localeCompare(b))
+          .map(([month, amount]) => ({ month, collected: amount / 100 })));
 
         // Payment Methods distribution
         const methodCounts: Record<string, number> = {};
@@ -162,6 +152,8 @@ function FinanceReportsAndSettingsContent() {
         const formattedPlans = Object.entries(planRevenue).map(([tier, revenue]) => ({ tier, revenue }));
         setPlanTiersData(formattedPlans);
 
+        if (settingsOrg.current === roleData.org_id) return;
+        settingsOrg.current = roleData.org_id;
         // Load settings
         const initialGst = orgData?.gst_number || "";
         const initialGstRate = orgData?.gst_rate || 18;
@@ -183,14 +175,17 @@ function FinanceReportsAndSettingsContent() {
           }));
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setReportError(true);
         console.error("Finance reports load error:", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     load();
-  }, [roleData.org_id]);
+    return () => controller.abort();
+  }, [roleData.org_id, bounds]);
 
   const handleSaveSettings = async () => {
     if (!roleData.org_id) return;
@@ -221,9 +216,9 @@ function FinanceReportsAndSettingsContent() {
   const handleExport = () => {
     const csvContent =
       "data:text/csv;charset=utf-8,Category,Amount\nTotal Collected,₹" +
-      (totalCollectedPaise / 100).toLocaleString("en-IN") +
+      (totalCollectedPaise / 100).toFixed(2) +
       "\nPending Member Dues,₹" +
-      (pendingPaise / 100).toLocaleString("en-IN") +
+      (pendingPaise / 100).toFixed(2) +
       "\nCompleted Payments," +
       paymentsCount +
       "\n";
@@ -259,8 +254,9 @@ function FinanceReportsAndSettingsContent() {
         </div>
 
         <div className="fin-head-actions">
+          {activeTab === "reports" && <DateRangeFilter />}
           {activeTab === "reports" && (
-            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport}>
+            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport} disabled={loading || reportError}>
               <Download size={14} />
               <span>Export CSV</span>
             </button>
@@ -313,7 +309,9 @@ function FinanceReportsAndSettingsContent() {
         </div>
       </div>
 
-      {activeTab === "reports" ? (
+      {activeTab === "reports" && loading ? <div role="status" aria-label="Loading report"><Skeleton w="100%" h={120} /></div>
+        : activeTab === "reports" && reportError ? <p role="alert">Could not load this date range.</p>
+        : activeTab === "reports" ? (
         <div className="fin-content">
           {/* KPIs */}
           <div className="fin-kpis">
@@ -337,7 +335,7 @@ function FinanceReportsAndSettingsContent() {
                 <div className="fin-kpi-val" style={{ color: pendingPaise > 0 ? "#d70015" : "var(--text-primary)" }}>
                   {formatINR(pendingPaise)}
                 </div>
-                <div className="fin-kpi-sub">{pendingPaise > 0 ? "Outstanding member balances" : "All member balances clear"}</div>
+                <div className="fin-kpi-sub">{bounds ? "Current balances for members who joined in this period" : "Current outstanding member balances"}</div>
               </div>
             </div>
 
@@ -369,11 +367,11 @@ function FinanceReportsAndSettingsContent() {
           {/* Charts */}
           <div className="fin-charts-grid">
             <div className="fin-card">
-              <div className="fin-card-title">Monthly Collections (Last 6 Months)</div>
+              <div className="fin-card-title">Monthly Collections</div>
               {!hasMonthlyData ? (
                 <div style={{ height: 260, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--text-tertiary)" }}>
                   <IndianRupee size={32} strokeWidth={1.5} style={{ marginBottom: 8, opacity: 0.5 }} />
-                  <p style={{ margin: 0, fontSize: 13 }}>No collections recorded in the last 6 months</p>
+                  <p style={{ margin: 0, fontSize: 13 }}>No collections recorded in this period</p>
                 </div>
               ) : (
                 <div style={{ height: 260, marginTop: 16 }}>
@@ -562,7 +560,7 @@ const FIN_CSS = `
 .fin-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .fin-head h1 { font-size: 26px; font-weight: 750; margin: 0 0 4px; letter-spacing: -0.02em; }
 .fin-head p { margin: 0; font-size: 13.5px; color: var(--text-tertiary); }
-.fin-head-actions { display: flex; align-items: center; gap: 10px; }
+.fin-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .fin-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 .fin-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }

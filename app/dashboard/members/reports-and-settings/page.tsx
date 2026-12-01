@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback, Suspense } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -19,6 +19,8 @@ import {
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, utcDay, withDateBounds, withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { formatINR, Avatar, Skeleton, useToast } from "../../components/ui";
 import { DesignStyles } from "../../components/DesignSystem";
@@ -56,6 +58,7 @@ type MembershipRow = {
 };
 
 type AttendanceRow = {
+  members: Pick<MemberRow, "id" | "full_name" | "phone" | "primary_goal" | "status"> | null;
   id: string;
   member_id: string;
   check_in_at: string;
@@ -170,14 +173,17 @@ function MemberReportsAndSettingsContent() {
   const router = useRouter();
   const initialTab = searchParams.get("tab") === "settings" ? "settings" : "reports";
   const [activeTab, setActiveTab] = useState<"reports" | "settings">(initialTab);
-  const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "mtd" | "all">("30d");
+  const { bounds } = useReportRange();
+  const request = useRef<AbortController | null>(null);
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [orgId, setOrgId] = useState<string | null>(null);
   const [orgName, setOrgName] = useState("Your Gym");
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [memberships, setMemberships] = useState<MembershipRow[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const [recentAttendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [settings, setSettings] = useState<MemberSettings>(DEFAULT_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -202,6 +208,10 @@ function MemberReportsAndSettingsContent() {
 
   // Load data
   const loadData = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setReportError(false);
     try {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
@@ -213,7 +223,7 @@ function MemberReportsAndSettingsContent() {
         .eq("user_id", user.id)
         .single();
 
-      if (!roleData?.org_id) return;
+      if (!roleData?.org_id || controller.signal.aborted) return;
       const oid = roleData.org_id;
       setOrgId(oid);
 
@@ -223,12 +233,13 @@ function MemberReportsAndSettingsContent() {
         .select("name")
         .eq("id", oid)
         .single();
+      if (controller.signal.aborted) return;
       if (orgData?.name) setOrgName(orgData.name);
 
       // Load saved settings from localStorage or fallback
       try {
         const saved = localStorage.getItem(`psync.member_settings.${oid}`);
-        if (saved) {
+        if (saved && settingsOrg.current !== oid) {
           const parsed = JSON.parse(saved);
           setSettings({
             ...DEFAULT_SETTINGS,
@@ -243,74 +254,65 @@ function MemberReportsAndSettingsContent() {
         // use default
       }
 
+      settingsOrg.current = oid;
+
+      // The risk list also needs the two weeks before the reporting endpoint.
+      const inactivityWindow = bounds && {
+        ...bounds,
+        start: utcDay(new Date(Math.min(Date.parse(bounds.start), Date.parse(bounds.until) - 14 * 86400000))),
+      };
+
       // Fetch members, memberships, attendance, plans in parallel
       const [mRes, msRes, aRes, pRes] = await Promise.all([
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("members")
           .select("id, full_name, phone, email, sex, primary_goal, created_at, status, outstanding_balance_paise, onboarding_status")
           .eq("org_id", oid)
           .neq("status", "deleted")
-          .order("created_at", { ascending: false }),
-        supabase
+          .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
+        reportRows(() => withDateBounds(supabase
           .from("memberships")
           .select("id, member_id, plan_id, start_date, end_date, status, membership_plans(id, name, duration_days, price_paise)")
           .eq("org_id", oid)
-          .order("end_date", { ascending: false }),
-        supabase
+          .order("end_date", { ascending: false }), "start_date", bounds, true), controller.signal),
+        reportRows(() => withDateBounds(supabase
           .from("attendance_logs")
-          .select("id, member_id, check_in_at, check_out_at, method")
+          .select("id, member_id, check_in_at, check_out_at, method, members(id, full_name, phone, primary_goal, status)")
           .eq("org_id", oid)
-          .order("check_in_at", { ascending: false })
-          .limit(1000),
-        supabase
+          .order("check_in_at", { ascending: false }), "check_in_at", inactivityWindow), controller.signal),
+        reportRows(() => supabase
           .from("membership_plans")
           .select("id, name, description, plan_type, duration_days, price_paise, is_active, created_at")
           .eq("org_id", oid)
-          .order("created_at", { ascending: false }),
+          .order("created_at", { ascending: false }), controller.signal),
       ]);
 
+      if (controller.signal.aborted) return;
       if (mRes.data) setMembers(mRes.data as MemberRow[]);
       if (msRes.data) setMemberships(msRes.data as unknown as MembershipRow[]);
-      if (aRes.data) setAttendance(aRes.data as AttendanceRow[]);
+      if (aRes.data) setAttendance(aRes.data as unknown as AttendanceRow[]);
       if (pRes.data) setPlans(pRes.data as PlanRow[]);
     } catch (err: any) {
+      if (controller.signal.aborted) return;
+      setReportError(true);
       console.error("Failed to load member reports data:", err);
       show(err.message || "Failed to load member reports", "error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [show]);
+  }, [show, bounds]);
 
   useEffect(() => {
     loadData();
+    return () => request.current?.abort();
   }, [loadData]);
 
-  // Date threshold for period filter
-  const periodStart = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    if (period === "7d") d.setDate(d.getDate() - 7);
-    else if (period === "30d") d.setDate(d.getDate() - 30);
-    else if (period === "90d") d.setDate(d.getDate() - 90);
-    else if (period === "mtd") d.setDate(1);
-    else if (period === "all") return new Date(2000, 0, 1);
-    return d;
-  }, [period]);
-
-  // Filtered attendance in period
-  const attendanceInPeriod = useMemo(() => {
-    return attendance.filter((a) => new Date(a.check_in_at) >= periodStart);
-  }, [attendance, periodStart]);
-
-  // Filtered new members in period
-  const newMembersInPeriod = useMemo(() => {
-    return members.filter((m) => new Date(m.created_at) >= periodStart);
-  }, [members, periodStart]);
+  const attendance = useMemo(() => recentAttendance.filter(row => withinRange(row.check_in_at, bounds)), [recentAttendance, bounds]);
 
   // Key KPI stats
   const stats = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = bounds ? new Date(Date.parse(bounds.until) - 1) : new Date();
+    today.setUTCHours(0, 0, 0, 0);
 
     const totalCount = members.length;
     const activeCount = members.filter((m) => m.status === "active").length;
@@ -327,7 +329,7 @@ function MemberReportsAndSettingsContent() {
 
     // Renewals due soon (next 30 days)
     const in30Days = new Date(today);
-    in30Days.setDate(in30Days.getDate() + 30);
+    in30Days.setUTCDate(in30Days.getUTCDate() + 30);
 
     const expiring30Count = memberships.filter((ms) => {
       if (!ms.end_date) return false;
@@ -336,8 +338,8 @@ function MemberReportsAndSettingsContent() {
     }).length;
 
     // Total check-ins in period
-    const checkinCount = attendanceInPeriod.length;
-    const uniqueAttendedMembers = new Set(attendanceInPeriod.map((a) => a.member_id)).size;
+    const checkinCount = attendance.length;
+    const uniqueAttendedMembers = new Set(attendance.map((a) => a.member_id)).size;
     const avgVisits = activeCount > 0 ? (checkinCount / activeCount).toFixed(1) : "0";
 
     // Retention rate estimate
@@ -345,7 +347,7 @@ function MemberReportsAndSettingsContent() {
       if (!ms.end_date) return false;
       const end = new Date(ms.end_date);
       const thirtyDaysAgo = new Date(today);
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 30);
       return end < today && end >= thirtyDaysAgo;
     }).length;
     const retentionRate =
@@ -359,7 +361,7 @@ function MemberReportsAndSettingsContent() {
       totalCount,
       activeCount,
       inactiveCount,
-      newJoins: newMembersInPeriod.length,
+      newJoins: members.length,
       totalDuesPaise,
       membersWithDuesCount,
       expiring30Count,
@@ -368,7 +370,7 @@ function MemberReportsAndSettingsContent() {
       avgVisits,
       retentionRate,
     };
-  }, [members, memberships, attendanceInPeriod, newMembersInPeriod]);
+  }, [members, memberships, attendance, bounds]);
 
   // Chart 1: Plan Distribution Breakdown
   const planDistribution = useMemo(() => {
@@ -422,8 +424,8 @@ function MemberReportsAndSettingsContent() {
   const attendanceByDay = useMemo(() => {
     const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const counts = [0, 0, 0, 0, 0, 0, 0];
-    attendanceInPeriod.forEach((a) => {
-      const d = new Date(a.check_in_at).getDay();
+    attendance.forEach((a) => {
+      const d = new Date(a.check_in_at).getUTCDay();
       counts[d]++;
     });
     return [
@@ -435,14 +437,14 @@ function MemberReportsAndSettingsContent() {
       { day: "Sat", checkins: counts[6] },
       { day: "Sun", checkins: counts[0] },
     ];
-  }, [attendanceInPeriod]);
+  }, [attendance]);
 
   // At-Risk Members (Inactive for 14+ days or expiring in <7 days)
   const atRiskMembers = useMemo(() => {
-    const today = new Date();
+    const today = bounds ? new Date(Date.parse(bounds.until) - 1) : new Date();
     const lastCheckinMap = new Map<string, Date>();
 
-    attendance.forEach((a) => {
+    recentAttendance.forEach((a) => {
       const cur = lastCheckinMap.get(a.member_id);
       const logDate = new Date(a.check_in_at);
       if (!cur || logDate > cur) {
@@ -456,7 +458,7 @@ function MemberReportsAndSettingsContent() {
         const lastDate = lastCheckinMap.get(m.id);
         const daysInactive = lastDate
           ? Math.floor((today.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-          : 999;
+          : Infinity;
         return {
           member: m,
           lastDate,
@@ -467,16 +469,16 @@ function MemberReportsAndSettingsContent() {
       .filter((row) => row.daysInactive >= 14 || row.dues > 0)
       .sort((a, b) => b.daysInactive - a.daysInactive)
       .slice(0, 8);
-  }, [members, attendance]);
+  }, [members, recentAttendance, bounds]);
 
   // Top Active Members (Leaderboard)
   const topActiveMembers = useMemo(() => {
     const counts = new Map<string, number>();
-    attendanceInPeriod.forEach((a) => {
+    attendance.forEach((a) => {
       counts.set(a.member_id, (counts.get(a.member_id) || 0) + 1);
     });
 
-    const memMap = new Map(members.map((m) => [m.id, m]));
+    const memMap = new Map(attendance.filter(a => a.members && a.members.status !== "deleted").map(a => [a.member_id, a.members]));
 
     return Array.from(counts.entries())
       .map(([member_id, count]) => ({
@@ -486,7 +488,7 @@ function MemberReportsAndSettingsContent() {
       .filter((r) => r.member)
       .sort((a, b) => b.count - a.count)
       .slice(0, 8);
-  }, [attendanceInPeriod, members]);
+  }, [attendance]);
 
   // Save Member Settings
   const handleSaveSettings = async () => {
@@ -619,7 +621,7 @@ function MemberReportsAndSettingsContent() {
         doc.setFontSize(9);
         doc.setTextColor(100, 116, 139);
         doc.text(
-          `Export Date: ${new Date().toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })} · Scope: ${exportScope.toUpperCase()} (${targetMembers.length} members)`,
+          `Export Date: ${new Date().toLocaleDateString("en-IN", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" })} · Scope: ${exportScope.toUpperCase()} (${targetMembers.length} members)`,
           36,
           52
         );
@@ -671,12 +673,13 @@ function MemberReportsAndSettingsContent() {
         </div>
 
         <div className="mrs-head-actions">
+          <DateRangeFilter />
           {activeTab === "reports" && (
             <button
               type="button"
               className="ps-btn ps-btn--secondary ps-btn--sm"
               onClick={handleBulkExport}
-              disabled={loading || members.length === 0}
+              disabled={reportError || loading || members.length === 0}
             >
               <Download size={14} />
               <span>Export CSV</span>
@@ -739,35 +742,14 @@ function MemberReportsAndSettingsContent() {
           </button>
         </div>
 
-        {activeTab === "reports" && (
-          <div className="mrs-period-selector">
-            <span className="mrs-period-label">Period:</span>
-            {(["7d", "30d", "90d", "mtd", "all"] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={`mrs-period-pill ${period === p ? "active" : ""}`}
-                onClick={() => setPeriod(p)}
-              >
-                {p === "7d"
-                  ? "7D"
-                  : p === "30d"
-                  ? "30D"
-                  : p === "90d"
-                  ? "90D"
-                  : p === "mtd"
-                  ? "This Month"
-                  : "All Time"}
-              </button>
-            ))}
-          </div>
-        )}
+
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════
           TAB 1: MEMBER REPORTS
          ══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === "reports" && (
+      {reportError && <p role="alert">Could not load this date range.</p>}
+      {activeTab === "reports" && !reportError && (
         <div className="mrs-content">
           {/* ── KPI Metric Cards ── */}
           <section className="mrs-metrics">
@@ -797,7 +779,7 @@ function MemberReportsAndSettingsContent() {
                   {loading ? <Skeleton w={50} h={26} /> : stats.newJoins}
                 </div>
                 <div className="mrs-metric-sub">
-                  In selected {period.toUpperCase()}
+                  In the selected period
                 </div>
               </div>
               <div className="mrs-metric-foot">New member acquisitions</div>
@@ -1037,7 +1019,7 @@ function MemberReportsAndSettingsContent() {
                           </td>
                           <td>
                             <span className={`mrs-tag ${daysInactive >= 30 ? "mrs-tag--red" : "mrs-tag--amber"}`}>
-                              {daysInactive >= 999 ? "Never attended" : `${daysInactive}d ago`}
+                              {!Number.isFinite(daysInactive) ? (bounds ? "No recent visit" : "No visits recorded") : `${daysInactive}d ago`}
                             </span>
                           </td>
                           <td>
@@ -1264,7 +1246,7 @@ function MemberReportsAndSettingsContent() {
                     className="ps-btn ps-btn--secondary ps-btn--sm"
                     style={{ width: "100%", justifyContent: "center" }}
                     onClick={handleBulkExport}
-                    disabled={isExporting || members.length === 0}
+                    disabled={reportError || loading || isExporting || members.length === 0}
                   >
                     <Download size={14} />
                     <span>{isExporting ? "Generating..." : `Download ${exportFormat.toUpperCase()} Export`}</span>
@@ -1750,6 +1732,7 @@ const CSS = `
 }
 .mrs-head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;

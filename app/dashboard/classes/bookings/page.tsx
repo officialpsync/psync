@@ -2,7 +2,7 @@
 // app/dashboard/classes/bookings/page.tsx
 // Active bookings dashboard: view and manage member class reservations across dates and trainers.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays, Ticket, Search, Plus, Trash2, CheckCircle,
@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { DesignStyles } from "../../components/DesignSystem";
 import { Skeleton, useToast } from "../../components/ui";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 
 const supabase = createClient();
@@ -85,9 +87,15 @@ export default function ActiveBookingsPage() {
   const [bookingDate, setBookingDate] = useState(() => toLocalIso(new Date()));
   const [submitting, setSubmitting] = useState(false);
 
+  const { bounds: reportBounds } = useReportRange();
+  const bounds = tab === "history" ? reportBounds : null;
+  const request = useRef<AbortController | null>(null);
   const todayIso = useMemo(() => toLocalIso(new Date()), []);
 
   const loadData = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -97,12 +105,11 @@ export default function ActiveBookingsPage() {
       setOrgId(roleData.org_id);
 
       const [bookingsRes, classesRes, membersRes] = await Promise.all([
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("class_bookings")
           .select("id, class_id, member_id, booked_for, status, session_deducted, created_at, members(id, full_name, phone, email), classes(id, name, trainer_name, schedule_day, start_time, duration_mins, color, capacity)")
           .eq("org_id", roleData.org_id)
-          .order("booked_for", { ascending: true })
-          .limit(1000),
+          .order("booked_for", { ascending: true }), "booked_for", bounds, true), controller.signal),
         supabase
           .from("classes")
           .select("id, name, trainer_name, start_time, capacity")
@@ -118,18 +125,22 @@ export default function ActiveBookingsPage() {
           .limit(500),
       ]);
 
+      if (controller.signal.aborted) return;
       if (bookingsRes.data) setBookings(bookingsRes.data as unknown as BookingItem[]);
       if (classesRes.data) setClassesList(classesRes.data as GymClassOption[]);
       if (membersRes.data) setMembersList(membersRes.data as MemberOption[]);
     } catch (err) {
+      if (controller.signal.aborted) return;
+      setBookings([]);
       console.error("Error loading bookings:", err);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [bounds]);
 
   useEffect(() => {
     loadData();
+    return () => request.current?.abort();
   }, [loadData]);
 
   // Cancel Booking
@@ -252,7 +263,8 @@ export default function ActiveBookingsPage() {
             Monitor real-time class enrollments, today’s attendees, and manage reservations.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === "history" && <DateRangeFilter />}
           <button type="button" className="ps-btn ps-btn--secondary" onClick={loadData}>
             <RefreshCw size={15} /> <span>Refresh</span>
           </button>
