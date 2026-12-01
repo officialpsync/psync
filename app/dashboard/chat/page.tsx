@@ -90,6 +90,7 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [typingName, setTypingName] = useState<string | null>(null);
   const [online, setOnline] = useState<Record<string, boolean>>({});
@@ -97,60 +98,43 @@ export default function ChatPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const incomingTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outgoingTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const selectedRef = useRef<string | null>(null);
   useEffect(() => {
     selectedRef.current = selectedMemberId;
   }, [selectedMemberId]);
 
-  /* ---------- identity ---------- */
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || !alive) return;
-      const meta = user.user_metadata as Record<string, unknown> | undefined;
-      let name = [meta?.name, meta?.full_name, meta?.username].find(
-        (v): v is string => typeof v === "string" && !!v.trim(),
-      )?.trim();
-      if (!name) {
-        const { data: staff } = await supabase
-          .from("staff")
-          .select("name")
-          .eq("org_id", orgId)
-          .or(`user_id.eq.${user.id},email.eq.${user.email}`)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (staff?.name?.trim()) name = staff.name.trim();
-      }
-      if (!name) name = user.email?.split("@")[0] || "Staff";
-      if (alive) setStaffName(name);
-    })();
-    return () => { alive = false; };
-  }, [orgId]);
-
-  /* ---------- load members + conversations ---------- */
-  const loadMembers = useCallback(async () => {
+  /* ---------- load members + conversations via /api/chat ---------- */
+  const loadMembers = useCallback(async (silent = false) => {
     if (!orgId) return;
-    setLoadingMembers(true);
-    const [mRes, cRes] = await Promise.all([
-      supabase
-        .from("members")
-        .select("id, full_name, phone, status")
-        .eq("org_id", orgId)
-        .order("full_name", { ascending: true }),
-      supabase
-        .from("chat_conversations")
-        .select("*")
-        .eq("org_id", orgId),
-    ]);
-    setMembers((mRes.data ?? []) as MemberRow[]);
-    const map: Record<string, Conversation> = {};
-    for (const c of (cRes.data ?? []) as Conversation[]) map[c.member_id] = c;
-    setConversations(map);
-    setLoadingMembers(false);
+    if (!silent) {
+      setLoadingMembers(true);
+      setLoadError(null);
+    }
+    try {
+      const res = await fetch("/api/chat", { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `Failed to load messages (${res.status})`);
+      }
+      setMembers((data.members ?? []) as MemberRow[]);
+      const map: Record<string, Conversation> = {};
+      for (const c of (data.conversations ?? []) as Conversation[]) {
+        map[c.member_id] = c;
+      }
+      setConversations(map);
+      if (typeof data.staffName === "string" && data.staffName.trim()) {
+        setStaffName(data.staffName.trim());
+      }
+      setLoadError(null);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to load chat";
+      if (!silent) setLoadError(msg);
+    } finally {
+      if (!silent) setLoadingMembers(false);
+    }
   }, [orgId]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- kick off async member load
@@ -165,12 +149,12 @@ export default function ChatPage() {
         "postgres_changes",
         { event: "*", schema: "public", table: "chat_conversations", filter: `org_id=eq.${orgId}` },
         (payload) => {
-          const c = (payload.new ?? payload.old) as Conversation;
+          const c = (payload.eventType === "DELETE" ? payload.old : payload.new) as Conversation;
           if (!c?.member_id) return;
           setConversations((prev) => {
             const next = { ...prev };
             if (payload.eventType === "DELETE") delete next[c.member_id];
-            else next[c.member_id] = c as Conversation;
+            else next[c.member_id] = c;
             return next;
           });
         },
@@ -179,68 +163,64 @@ export default function ChatPage() {
     return () => { supabase.removeChannel(ch); };
   }, [orgId]);
 
-  /* ---------- load thread ---------- */
-  const loadThread = useCallback(async (conversationId: string) => {
-    setLoadingThread(true);
-    const { data } = await supabase
-      .from("chat_messages")
-      .select("*")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true })
-      .limit(500);
-    setMessages((data ?? []) as ChatMessage[]);
-    setLoadingThread(false);
-    requestAnimationFrame(() => {
-      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    });
-  }, []);
-
-  /* ---------- mark staff-side read ---------- */
-  const markRead = useCallback(async (conversationId: string) => {
-    const { error } = await supabase
-      .from("chat_messages")
-      .update({ read_at: new Date().toISOString() })
-      .eq("conversation_id", conversationId)
-      .eq("sender_type", "member")
-      .is("read_at", null);
-    if (!error) {
-      setConversations((prev) => {
-        const entry = Object.values(prev).find((c) => c.id === conversationId);
-        if (!entry) return prev;
-        return { ...prev, [entry.member_id]: { ...entry, staff_unread_count: 0 } };
+  /* ---------- load thread via /api/chat ---------- */
+  const loadThread = useCallback(async (conversationId: string, silent = false) => {
+    if (!silent) setLoadingThread(true);
+    try {
+      const res = await fetch(`/api/chat?conversationId=${encodeURIComponent(conversationId)}`, {
+        cache: "no-store",
       });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok && Array.isArray(data.messages)) {
+        const fetched = data.messages as ChatMessage[];
+        setMessages((prev) => {
+          const pending = prev.filter(
+            (m) => m.pending && m.conversation_id === conversationId,
+          );
+          const merged = [...fetched];
+          for (const p of pending) {
+            if (!merged.some((m) => m.id === p.id)) merged.push(p);
+          }
+          return merged;
+        });
+        if (!silent) {
+          requestAnimationFrame(() => {
+            if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+          });
+        }
+      }
+    } catch {
+      // Keep existing messages on transient network errors
+    } finally {
+      if (!silent) setLoadingThread(false);
     }
   }, []);
 
-  /* ---------- ensure conversation exists ---------- */
-  const ensureConversation = useCallback(async (memberId: string): Promise<string | null> => {
-    const existing = conversations[memberId];
-    if (existing?.id) return existing.id;
-    const { data, error } = await supabase
-      .from("chat_conversations")
-      .insert({ org_id: orgId, member_id: memberId })
-      .select()
-      .single();
-    if (error) {
-      // Lost a race — fetch the winner.
-      const { data: again } = await supabase
-        .from("chat_conversations")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("member_id", memberId)
-        .maybeSingle();
-      return again?.id ?? null;
+  /* ---------- mark staff-side read (messages + conversation unread counter) ---------- */
+  const markRead = useCallback(async (conversationId: string) => {
+    setConversations((prev) => {
+      const entry = Object.values(prev).find((c) => c.id === conversationId);
+      if (!entry || entry.staff_unread_count === 0) return prev;
+      return { ...prev, [entry.member_id]: { ...entry, staff_unread_count: 0 } };
+    });
+    try {
+      await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_read", conversationId }),
+      });
+    } catch {
+      // Non-fatal
     }
-    return (data as Conversation)?.id ?? null;
-  }, [conversations, orgId]);
+  }, []);
 
   /* ---------- thread realtime (messages + typing + presence) ---------- */
   const activeConversationId = selectedMemberId ? conversations[selectedMemberId]?.id ?? null : null;
   useEffect(() => {
     const conversationId = activeConversationId;
     if (!conversationId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset thread when selection clears
-      setMessages([]);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset thread when empty member is selected
+      setMessages((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     loadThread(conversationId);
@@ -277,8 +257,8 @@ export default function ChatPage() {
       if (!p?.senderId || p.senderId === userId) return;
       if (p.name) {
         setTypingName(p.name);
-        if (typingTimeout.current) clearTimeout(typingTimeout.current);
-        typingTimeout.current = setTimeout(() => setTypingName(null), 3000);
+        if (incomingTypingTimer.current) clearTimeout(incomingTypingTimer.current);
+        incomingTypingTimer.current = setTimeout(() => setTypingName(null), 3000);
       } else {
         setTypingName(null);
       }
@@ -306,78 +286,112 @@ export default function ChatPage() {
       channelRef.current = null;
       supabase.removeChannel(ch);
       setTypingName(null);
-      if (typingTimeout.current) clearTimeout(typingTimeout.current);
+      if (incomingTypingTimer.current) clearTimeout(incomingTypingTimer.current);
+      if (outgoingTypingTimer.current) clearTimeout(outgoingTypingTimer.current);
     };
     // staffName intentionally omitted: re-subscribing on name change is unnecessary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeConversationId, loadThread, markRead, userId]);
+
+  /* ---------- periodic & focus sync safety net ---------- */
+  useEffect(() => {
+    if (!orgId) return;
+    const syncAll = () => {
+      loadMembers(true);
+      if (activeConversationId) {
+        loadThread(activeConversationId, true);
+      }
+    };
+    const interval = setInterval(syncAll, 12000);
+    const onFocus = () => syncAll();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [orgId, activeConversationId, loadMembers, loadThread]);
 
   /* ---------- typing broadcast ---------- */
   const sendTyping = useCallback(() => {
     const ch = channelRef.current;
     if (!ch) return;
     ch.send({ type: "broadcast", event: "typing", payload: { senderId: userId, name: staffName } });
-    if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    typingTimeout.current = setTimeout(() => {
+    if (outgoingTypingTimer.current) clearTimeout(outgoingTypingTimer.current);
+    outgoingTypingTimer.current = setTimeout(() => {
       channelRef.current?.send({ type: "broadcast", event: "typing", payload: { senderId: userId, name: "" } });
     }, 2000);
   }, [userId, staffName]);
 
-  /* ---------- send ---------- */
+  /* ---------- send via /api/chat ---------- */
   const doSend = useCallback(async (text: string, attachment?: { url: string; type: string }) => {
     const memberId = selectedRef.current;
     const body = text.trim();
     if ((!body && !attachment) || !memberId || sending) return;
     setSending(true);
     setDraft("");
-    try {
-      const convId = await ensureConversation(memberId);
-      if (!convId) throw new Error("Could not start conversation");
-      const optimistic: ChatMessage = {
-        id: `tmp-${Date.now()}`,
-        conversation_id: convId,
-        sender_type: "staff",
-        sender_id: userId,
-        sender_name: staffName,
-        body: body || null,
-        attachment_url: attachment?.url ?? null,
-        attachment_type: attachment?.type ?? null,
-        created_at: new Date().toISOString(),
-        read_at: null,
-        pending: true,
-      };
-      setMessages((prev) => [...prev, optimistic]);
-      requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      });
 
-      const { data, error } = await supabase
-        .from("chat_messages")
-        .insert({
-          conversation_id: convId,
-          org_id: orgId,
-          sender_type: "staff",
-          sender_id: userId,
-          sender_name: staffName,
-          body: body || null,
-          attachment_url: attachment?.url ?? null,
-          attachment_type: attachment?.type ?? null,
-        })
-        .select()
-        .single();
-      if (error) throw error;
+    if (outgoingTypingTimer.current) {
+      clearTimeout(outgoingTypingTimer.current);
+      outgoingTypingTimer.current = null;
+    }
+    channelRef.current?.send({ type: "broadcast", event: "typing", payload: { senderId: userId, name: "" } });
+
+    const knownConvId = conversations[memberId]?.id || `pending-${memberId}`;
+    const optimistic: ChatMessage = {
+      id: `tmp-${Date.now()}`,
+      conversation_id: knownConvId,
+      sender_type: "staff",
+      sender_id: userId,
+      sender_name: staffName,
+      body: body || null,
+      attachment_url: attachment?.url ?? null,
+      attachment_type: attachment?.type ?? null,
+      created_at: new Date().toISOString(),
+      read_at: null,
+      pending: true,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    requestAnimationFrame(() => {
+      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send",
+          memberId,
+          body: body || "",
+          attachmentUrl: attachment?.url ?? null,
+          attachmentType: attachment?.type ?? null,
+          senderName: staffName,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || !data?.message) {
+        throw new Error(data?.error || "Failed to send");
+      }
+
+      const savedMsg = data.message as ChatMessage;
+      const savedConv = data.conversation as Conversation | undefined;
+
       setMessages((prev) => {
         const withoutTmp = prev.filter((m) => m.id !== optimistic.id);
-        if (withoutTmp.some((m) => m.id === (data as ChatMessage).id)) return withoutTmp;
-        return [...withoutTmp, data as ChatMessage];
+        if (withoutTmp.some((m) => m.id === savedMsg.id)) return withoutTmp;
+        return [...withoutTmp, savedMsg];
       });
+      if (savedConv?.member_id) {
+        setConversations((prev) => ({ ...prev, [savedConv.member_id]: savedConv }));
+      }
     } catch (e) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       setDraft((d) => d || text);
-      show(typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Failed to send");
+      show(e instanceof Error ? e.message : "Failed to send");
     } finally {
       setSending(false);
     }
-  }, [ensureConversation, orgId, userId, staffName, sending, show]);
+  }, [conversations, userId, staffName, sending, show]);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -461,6 +475,28 @@ export default function ChatPage() {
           <div className="chat-list-body">
             {loadingMembers ? (
               <div className="chat-empty"><Loader2 size={20} className="ps-spin" /> Loading members…</div>
+            ) : loadError ? (
+              <div className="chat-empty">
+                <MessageSquare size={22} />
+                <span>{loadError}</span>
+                <button
+                  type="button"
+                  onClick={() => loadMembers()}
+                  style={{
+                    marginTop: 6,
+                    padding: "6px 14px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border, rgba(0,0,0,.12))",
+                    background: "var(--surface, #fff)",
+                    color: "var(--text-primary, #111)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
             ) : filteredMembers.length === 0 ? (
               <div className="chat-empty">
                 <MessageSquare size={22} />

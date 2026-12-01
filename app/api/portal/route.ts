@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
+import { resolvePortalMember } from "@/lib/server/portalMember";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -33,77 +34,7 @@ export async function GET(req: NextRequest) {
     const db = adminClient();
 
     // 1. Fetch Member Profile (supports full UUID, short UUID prefix, member_code, phone, or email)
-    let member: any = null;
-
-    if (memberId) {
-      const cleanId = memberId.trim();
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
-      
-      if (isUuid) {
-        const { data } = await db
-          .from("members")
-          .select("*, branches(name, address, phone)")
-          .eq("id", cleanId)
-          .maybeSingle();
-        member = data;
-      }
-
-      // If not UUID or not found, try matching by member_code (case-insensitive)
-      if (!member) {
-        const { data } = await db
-          .from("members")
-          .select("*, branches(name, address, phone)")
-          .ilike("member_code", cleanId)
-          .limit(1)
-          .maybeSingle();
-        member = data;
-      }
-
-      // If not found and input is 6+ hex characters (UUID prefix or code)
-      if (!member && cleanId.length >= 6) {
-        const { data: allMembers } = await db
-          .from("members")
-          .select("*, branches(name, address, phone)")
-          .limit(500);
-        const match = (allMembers || []).find((m: any) =>
-          m.id.toLowerCase().startsWith(cleanId.toLowerCase()) ||
-          (m.member_code && m.member_code.toLowerCase() === cleanId.toLowerCase())
-        );
-        if (match) member = match;
-      }
-
-      // Fallback: check if memberId is a phone number or email
-      if (!member) {
-        const cleanDigits = cleanId.replace(/\D/g, "");
-        if (cleanDigits.length >= 10) {
-          const c10 = cleanDigits.slice(-10);
-          const { data } = await db
-            .from("members")
-            .select("*, branches(name, address, phone)")
-            .or(`phone.eq.${c10},phone.eq.+91${c10},phone.ilike.%${c10}%`)
-            .limit(1)
-            .maybeSingle();
-          member = data;
-        } else if (cleanId.includes("@")) {
-          const { data } = await db
-            .from("members")
-            .select("*, branches(name, address, phone)")
-            .ilike("email", cleanId)
-            .limit(1)
-            .maybeSingle();
-          member = data;
-        }
-      }
-    } else if (phone) {
-      const cleanPhone = phone.replace(/\D/g, "").slice(-10);
-      const { data } = await db
-        .from("members")
-        .select("*, branches(name, address, phone)")
-        .or(`phone.eq.${cleanPhone},phone.eq.+91${cleanPhone},phone.ilike.%${cleanPhone}%`)
-        .limit(1)
-        .maybeSingle();
-      member = data;
-    }
+    const member = await resolvePortalMember(db, { memberId, phone });
 
     if (!member) {
       return NextResponse.json(
@@ -219,10 +150,11 @@ export async function GET(req: NextRequest) {
     }
 
     // 4. Calculate Live Gym Occupancy by attendance
-    let gymOccupancy = {
+    const branchObj = Array.isArray(member.branches) ? member.branches[0] : member.branches;
+    const gymOccupancy = {
       activeMembersPresent: 0,
       totalCheckInsToday: 0,
-      branchName: member.branches?.name || "Psync Fitness Club",
+      branchName: branchObj?.name || "Psync Fitness Club",
     };
 
     try {
@@ -253,7 +185,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ gymOccupancy }, { headers: CORS_HEADERS });
     }
 
-    let onboardingForm: any = null;
+    let onboardingForm: Record<string, unknown> | null = null;
     try {
       const { data: obData } = await db
         .from("member_onboarding_forms")
@@ -265,6 +197,23 @@ export async function GET(req: NextRequest) {
       onboardingForm = obData;
     } catch {
       // Table might not exist yet
+    }
+
+    let chatUnreadCount = 0;
+    let chatConversationId: string | null = null;
+    try {
+      const { data: chatConv } = await db
+        .from("chat_conversations")
+        .select("id, member_unread_count")
+        .eq("org_id", orgId)
+        .eq("member_id", targetId)
+        .maybeSingle();
+      if (chatConv) {
+        chatConversationId = chatConv.id;
+        chatUnreadCount = Number(chatConv.member_unread_count) || 0;
+      }
+    } catch {
+      // Chat tables might not be migrated yet
     }
 
     return NextResponse.json(
@@ -279,6 +228,8 @@ export async function GET(req: NextRequest) {
         bookings: bookings || [],
         recipes: recipes || [],
         gymOccupancy,
+        chatUnreadCount,
+        chatConversationId,
         onboarding: onboardingForm || {
           status: member.onboarding_status || "unassigned",
           token: member.onboarding_token || null,

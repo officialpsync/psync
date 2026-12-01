@@ -52,6 +52,8 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_org ON public.chat_messages(org_id,
 CREATE OR REPLACE FUNCTION public.chat_on_message_insert()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
 AS $$
 BEGIN
   UPDATE public.chat_conversations
@@ -71,12 +73,29 @@ CREATE TRIGGER trg_chat_on_message_insert
   AFTER INSERT ON public.chat_messages
   FOR EACH ROW EXECUTE FUNCTION public.chat_on_message_insert();
 
--- 4. Row Level Security (permissive, mirrors existing member-facing tables) ----
+-- 4. Row Level Security --------------------------------------------------------
 ALTER TABLE public.chat_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'chat_conversations' AND policyname = 'staff_all_chat_conversations') THEN
+    CREATE POLICY "staff_all_chat_conversations" ON public.chat_conversations
+      FOR ALL TO authenticated
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.user_roles r
+          WHERE r.user_id = (SELECT auth.uid()) AND r.org_id = chat_conversations.org_id
+        )
+      )
+      WITH CHECK (
+        EXISTS (
+          SELECT 1 FROM public.user_roles r
+          WHERE r.user_id = (SELECT auth.uid()) AND r.org_id = chat_conversations.org_id
+        )
+      );
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'chat_conversations' AND policyname = 'anon_all_chat_conversations') THEN
     CREATE POLICY "anon_all_chat_conversations" ON public.chat_conversations
       FOR ALL TO anon USING (true) WITH CHECK (true);
@@ -85,6 +104,23 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'chat_conversations' AND policyname = 'service_role_all_chat_conversations') THEN
     CREATE POLICY "service_role_all_chat_conversations" ON public.chat_conversations
       FOR ALL TO service_role USING (true) WITH CHECK (true);
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'chat_messages' AND policyname = 'staff_all_chat_messages') THEN
+    CREATE POLICY "staff_all_chat_messages" ON public.chat_messages
+      FOR ALL TO authenticated
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.user_roles r
+          WHERE r.user_id = (SELECT auth.uid()) AND r.org_id = chat_messages.org_id
+        )
+      )
+      WITH CHECK (
+        EXISTS (
+          SELECT 1 FROM public.user_roles r
+          WHERE r.user_id = (SELECT auth.uid()) AND r.org_id = chat_messages.org_id
+        )
+      );
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'chat_messages' AND policyname = 'anon_all_chat_messages') THEN
