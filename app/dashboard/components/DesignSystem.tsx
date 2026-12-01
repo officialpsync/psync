@@ -1153,6 +1153,10 @@ export const SIDEBAR_CSS = `
   transition:color 140ms ease,background 140ms ease;
 }
 .db-sb-label-btn:hover{color:var(--sidebar-muted);background:var(--sidebar-hover-bg)}
+.db-sb-label-caret{transition:transform 200ms var(--sb-ease);color:var(--sidebar-faint);flex:none}
+.db-sb-label-btn[aria-expanded="false"] .db-sb-label-caret{transform:rotate(-90deg)}
+.db-sb-label-btn[data-has-active="true"][aria-expanded="false"] .db-sb-label-caret,
+.db-sb-label-btn:hover .db-sb-label-caret{color:currentColor}
 
 .db-sb-section-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms var(--sb-ease)}
 .db-sb-section-body[data-open="true"]{grid-template-rows:1fr}
@@ -1271,9 +1275,11 @@ export const SIDEBAR_CSS = `
 /* ── "More" sheet ────────────────────────────────────────────────────── */
 .db-sb-more{display:flex;flex-direction:column;gap:18px;padding-bottom:8px;font-family:var(--font-sans,inherit)}
 .db-sb-group-title{
-  display:block;width:100%;padding:6px 0;border:0;background:transparent;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 0;border:0;background:transparent;
   font:inherit;color:inherit;text-align:left;cursor:pointer;
 }
+.db-sb-group-caret{transition:transform 180ms ease;color:var(--text-tertiary);flex:none}
+.db-sb-group-title[aria-expanded="false"] .db-sb-group-caret{transform:rotate(-90deg)}
 .db-sb-group-list{list-style:none;margin:0;padding:0;overflow:hidden;background:var(--fill);border-radius:var(--radius-lg,16px)}
 .db-sb-group-list li + li{border-top:1px solid var(--separator,rgba(60,60,67,.12))}
 .db-sb-row{
@@ -1295,7 +1301,7 @@ export const SIDEBAR_CSS = `
 /* Reduced motion: no sliding or rotating. Opacity fades stay, they aid comprehension. */
 @media (prefers-reduced-motion:reduce){
   .ps-sidebar.db-sb,.ps-sidebar.db-sb[data-open="true"]{transition:none}
-  .db-sb-sub,.db-sb-caret,.db-sb-sublist,.db-sb-section-body{transition:none}
+  .db-sb-sub,.db-sb-caret,.db-sb-sublist,.db-sb-section-body,.db-sb-label-caret,.db-sb-group-caret{transition:none}
   .db-sb-brand:active,.db-sb-item:active,.db-sb-iconbtn:active,.db-sb-tab:active{transform:none}
 }
 

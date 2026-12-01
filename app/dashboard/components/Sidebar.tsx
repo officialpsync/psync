@@ -692,7 +692,14 @@ function AppNav() {
             toggleSection(section.title, !sb.open);
           }}
         >
-          {sb.open ? section.title : <Icon size={18} strokeWidth={current ? 2.2 : 1.9} aria-hidden />}
+          {sb.open ? (
+            <>
+              <span className="db-sb-truncate">{section.title}</span>
+              <ChevronDown size={13} className="db-sb-label-caret" aria-hidden />
+            </>
+          ) : (
+            <Icon size={18} strokeWidth={current ? 2.2 : 1.9} aria-hidden />
+          )}
         </button>
         <div id={panelId} className="db-sb-section-body" data-open={expanded} inert={!expanded}>
           <div className="db-sb-section-inner">
@@ -728,7 +735,8 @@ function AppNav() {
           aria-expanded={isOpen}
           onClick={() => toggleSection(section.title)}
         >
-          {section.title}
+          <span>{section.title}</span>
+          <ChevronDown size={14} className="db-sb-group-caret" aria-hidden />
         </button>
         {isOpen && (
           <ul className="db-sb-group-list">{flatten(section.entries).map(sheetRow)}</ul>
