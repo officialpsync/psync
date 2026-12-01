@@ -88,6 +88,7 @@ export function DashboardTopBar({
       console.error("Sign out error:", err);
     }
     router.replace("/login");
+    router.refresh();
   }
 
   // Display user's display name in greeting

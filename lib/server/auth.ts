@@ -4,6 +4,7 @@
 import "./guard"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { resolvePermissions, type Permissions, type StaffRole } from "@/lib/permissions"
+import { createServerSupabaseClient } from "./supabase"
 
 let admin: SupabaseClient | null = null
 
@@ -27,16 +28,29 @@ export interface StaffContext {
 
 export type AuthResult = { ok: true; ctx: StaffContext } | { ok: false; status: number; error: string }
 
-export async function getStaffContext(authHeader: string | null): Promise<AuthResult> {
-  const token = (authHeader ?? "").replace(/^Bearer\s+/i, "").trim()
-  // Supabase access tokens are JWTs; reject obvious junk before a network call
-  if (!token || token.length > 4096 || token.split(".").length !== 3) {
-    return { ok: false, status: 401, error: "Not signed in." }
-  }
-
+export async function getStaffContext(authHeader?: string | null): Promise<AuthResult> {
   const db = adminClient()
-  const { data: { user }, error } = await db.auth.getUser(token)
-  if (error || !user) return { ok: false, status: 401, error: "Session expired. Log in again." }
+  const token = (authHeader ?? "").replace(/^Bearer\s+/i, "").trim()
+
+  let user = null
+  if (token) {
+    // Supabase access tokens are JWTs; reject obvious junk before a network call
+    if (token.length > 4096 || token.split(".").length !== 3) {
+      return { ok: false, status: 401, error: "Session expired. Log in again." }
+    }
+    const { data, error } = await db.auth.getUser(token)
+    if (error || !data.user) {
+      return { ok: false, status: 401, error: "Session expired. Log in again." }
+    }
+    user = data.user
+  } else {
+    const serverClient = await createServerSupabaseClient()
+    const { data, error } = await serverClient.auth.getUser()
+    if (error || !data.user) {
+      return { ok: false, status: 401, error: "Not signed in." }
+    }
+    user = data.user
+  }
 
   const { data: row } = await db
     .from("user_roles")

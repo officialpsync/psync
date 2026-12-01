@@ -1,12 +1,22 @@
 // app/accept-invite/page.tsx
 "use client"
 
-import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { Suspense, useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase"
 
 export default function AcceptInvitePage() {
+  return (
+    <Suspense fallback={<div className="ps-page" style={{ textAlign: "center", paddingTop: 80 }}>Checking your invite…</div>}>
+      <AcceptInviteForm />
+    </Suspense>
+  )
+}
+
+function AcceptInviteForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const code = searchParams.get("code")
   const supabase = createClient()
 
   const [checking, setChecking] = useState(true)
@@ -17,18 +27,54 @@ export default function AcceptInvitePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    // Supabase's magic-link callback establishes the session client-side
-    // automatically (detectSessionInUrl). Give it a beat, then check.
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!session) {
-        setError("This invite link is invalid or has expired. Ask your gym owner to resend it.")
+    let active = true
+
+    async function resolveInviteSession() {
+      if (code) {
+        const { data, error: exErr } = await supabase.auth.exchangeCodeForSession(code)
+        if (!active) return
+        if (!exErr && data.session) {
+          setEmail(data.session.user.email ?? null)
+          setChecking(false)
+          return
+        }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!active) return
+      if (session) {
+        setEmail(session.user.email ?? null)
         setChecking(false)
         return
       }
-      setEmail(session.user.email ?? null)
-      setChecking(false)
+
+      // Give detectSessionInUrl / hash-fragment processing a brief moment to settle
+      const timer = window.setTimeout(async () => {
+        if (!active) return
+        const { data: { session: settled } } = await supabase.auth.getSession()
+        if (!active) return
+        if (!settled) {
+          setError("This invite link is invalid or has expired. Ask your gym owner to resend it.")
+          setChecking(false)
+          return
+        }
+        setEmail(settled.user.email ?? null)
+        setChecking(false)
+      }, 450)
+
+      return () => window.clearTimeout(timer)
+    }
+
+    let cleanupTimer: (() => void) | undefined
+    resolveInviteSession().then((cleanup) => {
+      cleanupTimer = cleanup
     })
-  }, [supabase])
+
+    return () => {
+      active = false
+      cleanupTimer?.()
+    }
+  }, [code, supabase])
 
   async function handleSubmit() {
     setError(null)
@@ -57,6 +103,7 @@ export default function AcceptInvitePage() {
     }
 
     router.replace("/dashboard")
+    router.refresh()
   }
 
   if (checking) return <div className="ps-page" style={{ textAlign: "center", paddingTop: 80 }}>Checking your invite…</div>

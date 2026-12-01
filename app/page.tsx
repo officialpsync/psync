@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
 import {
   UserPlus, Wallet, UserCheck, BarChart2,
@@ -74,15 +75,24 @@ function Trend({ value }: { value: number }) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const [authReady, setAuthReady] = useState(false);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [orgName, setOrgName] = useState("");
   const [greeting, setGreeting] = useState("Hi");
   const [checklist, setChecklist] = useState({ hasPlan: false, hasMember: false, hasBranch: false });
 
   useEffect(() => {
+    let active = true;
+
     async function load() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (!active) return;
+      if (error || !user) {
+        router.replace("/login");
+        return;
+      }
+      setAuthReady(true);
 
       let userName = "";
       const meta = user.user_metadata;
@@ -168,7 +178,22 @@ export default function DashboardPage() {
       }
     }
     load();
-  }, []);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "SIGNED_OUT" || !session?.user) {
+        setAuthReady(false);
+        router.replace("/login");
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [router]);
+
+  if (!authReady) return null;
 
   const checklistItems = [
     { label: "Create your first membership plan", done: checklist.hasPlan, href: "/dashboard/membership-plans" },

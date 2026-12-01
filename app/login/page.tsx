@@ -1,19 +1,57 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 
 const supabase = createClient();
 
+function sanitizeNextPath(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/dashboard";
+  if (raw === "/login" || raw.startsWith("/login?") || raw.startsWith("/login/")) {
+    return "/dashboard";
+  }
+  return raw;
+}
+
 export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="ps-auth" />}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextTarget = sanitizeNextPath(searchParams.get("next"));
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!active) return;
+      if (user) {
+        router.replace(nextTarget);
+        router.refresh();
+        return;
+      }
+      setCheckingSession(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [nextTarget, router]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -25,11 +63,20 @@ export default function LoginPage() {
     setError("");
     const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (authError) {
-      setError(authError.message === "Invalid login credentials" ? "That email and password don't match. Check them and try again." : authError.message);
+      setError(
+        authError.message === "Invalid login credentials"
+          ? "That email and password don't match. Check them and try again."
+          : authError.message
+      );
       setLoading(false);
       return;
     }
-    router.push("/dashboard");
+    router.replace(nextTarget);
+    router.refresh();
+  }
+
+  if (checkingSession) {
+    return <div className="ps-auth" />;
   }
 
   return (

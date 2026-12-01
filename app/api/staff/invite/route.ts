@@ -1,16 +1,18 @@
 // app/api/staff/invite/route.ts
 import { NextRequest, NextResponse } from "next/server"
-import { createClient as createServerClient } from "@supabase/supabase-js"
-
-// Service-role client — server only, never exposed to the browser
-const admin = createServerClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-)
+import { adminClient, getStaffContext } from "@/lib/server/auth"
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getStaffContext(req.headers.get("authorization"))
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
+    }
+    if (auth.ctx.role !== "owner" && auth.ctx.role !== "manager") {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 })
+    }
+
+    const admin = adminClient()
     const { staff_id } = await req.json()
     if (!staff_id) {
       return NextResponse.json({ error: "staff_id is required" }, { status: 400 })
@@ -20,6 +22,7 @@ export async function POST(req: NextRequest) {
       .from("staff")
       .select("id, org_id, branch_id, name, email, role, permissions, invite_status")
       .eq("id", staff_id)
+      .eq("org_id", auth.ctx.orgId)
       .single()
 
     if (fetchError || !staffRow) {

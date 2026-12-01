@@ -591,6 +591,7 @@ function AppNav() {
   async function signOut() {
     await supabase.auth.signOut();
     router.replace("/login");
+    router.refresh();
   }
 
   function allowed(item: NavItem): boolean {
@@ -617,6 +618,10 @@ function AppNav() {
 
   const accountInitial = (ws?.email ?? "").trim().charAt(0).toUpperCase() || "U";
   const moreActive = !tabs.some(({ item }) => item.href === activeHref);
+
+  if (!role.loading && !role.authenticated) {
+    return null;
+  }
 
   /* ---------- desktop rows ---------- */
 

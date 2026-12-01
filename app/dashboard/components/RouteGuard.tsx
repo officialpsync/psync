@@ -35,6 +35,13 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (roleData.loading) return
 
+    if (!roleData.authenticated) {
+      const search = typeof window !== "undefined" ? window.location.search : ""
+      const next = pathname && pathname !== "/dashboard" ? `${pathname}${search}` : ""
+      router.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login")
+      return
+    }
+
     const isManager = roleData.staff_role === "owner" || roleData.staff_role === "manager"
 
     if (OWNER_MANAGER_ONLY_PREFIXES.some((p) => pathname.startsWith(p))) {
@@ -46,14 +53,10 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
     if (match && !roleData.permissions[match.permission]) {
       router.replace("/dashboard")
     }
-  }, [pathname, roleData.loading, roleData.staff_role, roleData.permissions, router])
+  }, [pathname, roleData.loading, roleData.authenticated, roleData.staff_role, roleData.permissions, router])
 
-  // Render nothing while role is resolving on a gated route, to avoid a flash
-  // of restricted content before the redirect fires.
-  const isGated =
-    OWNER_MANAGER_ONLY_PREFIXES.some((p) => pathname.startsWith(p)) ||
-    ROUTE_PERMISSIONS.some((r) => pathname.startsWith(r.prefix))
-  if (isGated && roleData.loading) return null
+  // Render nothing while auth/role resolves or when unauthenticated to prevent flashing protected UI.
+  if (roleData.loading || !roleData.authenticated) return null
 
   return <>{children}</>
 }

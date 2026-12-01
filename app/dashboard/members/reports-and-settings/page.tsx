@@ -39,7 +39,7 @@ type MemberRow = {
   created_at: string;
   status: string | null;
   outstanding_balance_paise: number | null;
-  onboarding_status: string | null;
+  onboarding_completed_at: string | null;
 };
 
 type MembershipRow = {
@@ -266,9 +266,9 @@ function MemberReportsAndSettingsContent() {
       const [mRes, msRes, aRes, pRes] = await Promise.all([
         reportRows(() => withDateBounds(supabase
           .from("members")
-          .select("id, full_name, phone, email, sex, primary_goal, created_at, status, outstanding_balance_paise, onboarding_status")
+          .select("id, full_name, phone, email, sex, primary_goal, created_at, status, outstanding_balance_paise, onboarding_completed_at")
           .eq("org_id", oid)
-          .neq("status", "deleted")
+          .or("status.neq.deleted,status.is.null")
           .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
         reportRows(() => withDateBounds(supabase
           .from("memberships")
@@ -569,7 +569,7 @@ function MemberReportsAndSettingsContent() {
         if (exportIncludeHealth) {
           line.push(
             GOAL_LABELS[m.primary_goal || ""] || m.primary_goal?.replace(/_/g, " ") || "General Fitness",
-            m.onboarding_status || "completed"
+            m.onboarding_completed_at ? "completed" : "pending"
           );
         }
         return line;

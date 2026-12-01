@@ -21,6 +21,7 @@ export interface RoleData {
   staff_role: StaffRole
   permissions: Permissions
   loading: boolean
+  authenticated: boolean
 }
 
 const LOADING: RoleData = {
@@ -30,6 +31,17 @@ const LOADING: RoleData = {
   staff_role: "owner",
   permissions: ROLE_DEFAULTS.owner,
   loading: true,
+  authenticated: false,
+}
+
+const UNAUTHENTICATED: RoleData = {
+  user_id: "",
+  org_id: "",
+  branch_id: "",
+  staff_role: "general_staff",
+  permissions: { ...NO_PERMISSIONS },
+  loading: false,
+  authenticated: false,
 }
 
 export function useRole(): RoleData {
@@ -37,11 +49,13 @@ export function useRole(): RoleData {
 
   useEffect(() => {
     const supabase = createClient()
+    let active = true
 
     async function load() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        setData({ ...LOADING, permissions: { ...NO_PERMISSIONS }, loading: false })
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (!active) return
+      if (userError || !user) {
+        setData(UNAUTHENTICATED)
         return
       }
 
@@ -51,11 +65,17 @@ export function useRole(): RoleData {
         .eq("user_id", user.id)
         .single()
 
+      if (!active) return
       if (!row) {
         // No user_roles row: fail closed, never default to owner.
         setData({
-          user_id: user.id, org_id: "", branch_id: "",
-          staff_role: "general_staff", permissions: { ...NO_PERMISSIONS }, loading: false,
+          user_id: user.id,
+          org_id: "",
+          branch_id: "",
+          staff_role: "general_staff",
+          permissions: { ...NO_PERMISSIONS },
+          loading: false,
+          authenticated: true,
         })
         return
       }
@@ -68,10 +88,27 @@ export function useRole(): RoleData {
         staff_role: role ?? "general_staff",
         permissions,
         loading: false,
+        authenticated: true,
       })
     }
 
     load()
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return
+      if (event === "SIGNED_OUT" || !session?.user) {
+        setData(UNAUTHENTICATED)
+        return
+      }
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        load()
+      }
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
   }, [])
 
   return data
