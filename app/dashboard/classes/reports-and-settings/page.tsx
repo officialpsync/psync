@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, Suspense } from "react";
+import { useRef, useEffect, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,8 @@ import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from "recharts";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -40,6 +42,9 @@ const CHART_PALETTE = ["#0a84ff", "#30b0c7", "#34c759", "#ff9f0a", "#af52de", "#
 
 function CoachingReportsAndSettingsContent() {
   const roleData = useRole();
+  const { bounds } = useReportRange();
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const { show } = useToast();
@@ -61,6 +66,9 @@ function CoachingReportsAndSettingsContent() {
   useEffect(() => {
     if (!roleData.org_id) return;
 
+    const controller = new AbortController();
+    setReportError(false);
+
     async function load() {
       setLoading(true);
       try {
@@ -68,12 +76,14 @@ function CoachingReportsAndSettingsContent() {
           { data: classesData },
           { data: bookingsData }
         ] = await Promise.all([
-          supabase.from("classes").select("id, name, schedule_day, capacity, trainer_name, trainer_id, is_active").eq("org_id", roleData.org_id),
-          supabase.from("class_bookings").select("id, class_id, status, booked_for, created_at").eq("org_id", roleData.org_id),
+          reportRows(() => supabase.from("classes").select("id, name, schedule_day, capacity, trainer_name, trainer_id, is_active").eq("org_id", roleData.org_id), controller.signal),
+          reportRows(() => withDateBounds(supabase.from("class_bookings").select("id, class_id, status, booked_for, created_at").eq("org_id", roleData.org_id), "booked_for", bounds, true), controller.signal),
         ]);
+        if (controller.signal.aborted) return;
 
-        const classes = classesData || [];
         const bookings = bookingsData || [];
+        const bookedClasses = new Set(bookings.map(b => b.class_id));
+        const classes = bounds ? classesData.filter(c => bookedClasses.has(c.id)) : classesData;
 
         setClassesCount(classes.length);
         setBookingsCount(bookings.length);
@@ -132,7 +142,7 @@ function CoachingReportsAndSettingsContent() {
           } else if (b.booked_for) {
             const date = new Date(b.booked_for);
             const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-            dayKey = days[date.getDay()];
+            dayKey = days[date.getUTCDay()];
           }
           if (dayKey && dayMap[dayKey] !== undefined) {
             dayMap[dayKey]++;
@@ -186,6 +196,8 @@ function CoachingReportsAndSettingsContent() {
 
         setTopInstructors(formattedInstructors);
 
+        if (settingsOrg.current === roleData.org_id) return;
+        settingsOrg.current = roleData.org_id;
         const savedSettings = localStorage.getItem(`psync_coaching_settings_${roleData.org_id}`);
         if (savedSettings) {
           try {
@@ -193,14 +205,17 @@ function CoachingReportsAndSettingsContent() {
           } catch {}
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setReportError(true);
         console.error("Coaching reports load error:", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     load();
-  }, [roleData.org_id]);
+    return () => controller.abort();
+  }, [roleData.org_id, bounds]);
 
   const handleSaveSettings = () => {
     if (!roleData.org_id) return;
@@ -220,7 +235,7 @@ function CoachingReportsAndSettingsContent() {
   // Export CSV
   const handleExport = () => {
     const csvContent =
-      "data:text/csv;charset=utf-8,Category,Count\nActive Studio Classes," +
+      "data:text/csv;charset=utf-8,Category,Count\nStudio Classes," +
       classesCount +
       "\nTotal Bookings," +
       bookingsCount +
@@ -261,8 +276,9 @@ function CoachingReportsAndSettingsContent() {
         </div>
 
         <div className="coach-head-actions">
+          {activeTab === "reports" && <DateRangeFilter />}
           {activeTab === "reports" && (
-            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport}>
+            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport} disabled={loading || reportError}>
               <Download size={14} />
               <span>Export CSV</span>
             </button>
@@ -315,7 +331,9 @@ function CoachingReportsAndSettingsContent() {
         </div>
       </div>
 
-      {activeTab === "reports" ? (
+      {activeTab === "reports" && loading ? <div role="status" aria-label="Loading report"><Skeleton w="100%" h={120} /></div>
+        : activeTab === "reports" && reportError ? <p role="alert">Could not load this date range.</p>
+        : activeTab === "reports" ? (
         <div className="coach-content">
           {/* KPIs */}
           <div className="coach-kpis">
@@ -324,9 +342,9 @@ function CoachingReportsAndSettingsContent() {
                 <CalendarDays size={18} />
               </div>
               <div>
-                <div className="coach-kpi-label">Active Studio Classes</div>
+                <div className="coach-kpi-label">Studio Classes</div>
                 <div className="coach-kpi-val">{classesCount}</div>
-                <div className="coach-kpi-sub">On active schedule</div>
+                <div className="coach-kpi-sub">{bounds ? "With bookings in this period" : "On the studio schedule"}</div>
               </div>
             </div>
 
@@ -538,7 +556,7 @@ const COACH_CSS = `
 .coach-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .coach-head h1 { font-size: 26px; font-weight: 750; margin: 0 0 4px; letter-spacing: -0.02em; }
 .coach-head p { margin: 0; font-size: 13.5px; color: var(--text-tertiary); }
-.coach-head-actions { display: flex; align-items: center; gap: 10px; }
+.coach-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .coach-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 .coach-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }

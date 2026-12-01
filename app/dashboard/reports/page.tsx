@@ -4,8 +4,10 @@
 // grid of report cards (drag, resize, hide; saved on this device). Numbers read compact (₹4.2K) and
 // show the full figure on click, same as the Overview.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { previousPeriod, reportRows, utcDay, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, Sector, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, ComposedChart, ReferenceLine, Brush,
@@ -78,14 +80,9 @@ function Delta({ now, prev, invert }: { now: number; prev: number; invert?: bool
 
 /* ───────── Types & periods ───────── */
 
-type Period = "7d" | "30d" | "90d" | "mtd" | "ytd" | "12m" | "custom";
-const PERIODS: { key: Period; label: string }[] = [
-  { key: "7d", label: "7D" }, { key: "30d", label: "30D" }, { key: "90d", label: "90D" },
-  { key: "mtd", label: "This month" }, { key: "ytd", label: "This year" }, { key: "12m", label: "12M" }, { key: "custom", label: "Custom" },
-];
 type GroupBy = "auto" | "day" | "week" | "month";
 type Filters = {
-  period: Period; from: string; to: string; planId: string; method: string; gender: string; goal: string
+  planId: string; method: string; gender: string; goal: string
   member: string; days: number[]; band: number | null; minAmt: string; maxAmt: string; groupBy: GroupBy
 };
 const NO_EXTRA = { planId: "", method: "", gender: "", goal: "", member: "", days: [] as number[], band: null, minAmt: "", maxAmt: "" };
@@ -119,20 +116,8 @@ type MembershipRow = { member_id: string; start_date: string | null; end_date: s
 type ClassRow = { id: string; name: string; capacity: number };
 type BookingRow = { class_id: string; booked_for: string };
 
-function range(f: Filters) {
-  const end = new Date(); end.setHours(23, 59, 59, 999);
-  let start = new Date(); start.setHours(0, 0, 0, 0);
-  if (f.period === "7d") start.setDate(start.getDate() - 6);
-  else if (f.period === "30d") start.setDate(start.getDate() - 29);
-  else if (f.period === "90d") start.setDate(start.getDate() - 89);
-  else if (f.period === "mtd") start = new Date(start.getFullYear(), start.getMonth(), 1);
-  else if (f.period === "ytd") start = new Date(start.getFullYear(), 0, 1);
-  else if (f.period === "12m") { start.setMonth(start.getMonth() - 12); start.setDate(start.getDate() + 1); }
-  else if (f.period === "custom" && f.from && f.to) return { start: new Date(`${f.from}T00:00:00`), end: new Date(`${f.to}T23:59:59`) };
-  return { start, end };
-}
-const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+const dayKey = utcDay;
+const monthKey = (date: Date) => utcDay(date).slice(0, 7);
 const METHOD_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", bank_transfer: "Bank transfer", online: "Online", cheque: "Cheque" };
 const GOAL_LABEL: Record<string, string> = { fat_loss: "Fat loss", muscle_gain: "Muscle gain", weight_gain: "Weight gain", maintenance: "Maintenance", healthy_eating: "Healthy eating", general_fitness: "General fitness", strength: "Strength", endurance: "Endurance" };
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -315,9 +300,12 @@ export default function ReportsPage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<Filters>({ period: "30d", from: "", to: "", groupBy: "auto", ...NO_EXTRA });
+  const [filters, setFilters] = useState<Filters>({ groupBy: "auto", ...NO_EXTRA });
   const [tab, setTab] = useState<Tab>("overview");
-  const [compare, setCompare] = useState(true);
+  const { bounds } = useReportRange();
+  const [compareEnabled, setCompare] = useState(true);
+  const compare = !!bounds && compareEnabled;
+  const [reportError, setReportError] = useState(false);
   const [revMode, setRevMode] = useState<"cumulative" | "daily">("cumulative");
   const [growthHide, setGrowthHide] = useState<string[]>([]);
   const [donutIdx, setDonutIdx] = useState<number | null>(null);
@@ -354,34 +342,67 @@ export default function ReportsPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const { start, end } = range(filters);
+  // For All Time, chart axes span the returned history. The query itself has no date bounds.
+  const extent = useMemo(() => {
+    let first = Infinity, last = -Infinity;
+    function include(value: string | null) {
+      const t = value ? Date.parse(value) : NaN;
+      if (Number.isFinite(t)) { first = Math.min(first, t); last = Math.max(last, t); }
+    }
+    if (!bounds) {
+      payments.forEach(p => include(p.paid_at));
+      attendance.forEach(a => include(a.check_in_at));
+      members.forEach(m => include(m.created_at));
+      memberships.forEach(m => { include(m.start_date); include(m.end_date); });
+      bookings.forEach(b => include(b.booked_for));
+    }
+    const start = bounds ? new Date(bounds.start) : new Date(utcDay(new Date(Number.isFinite(first) ? first : Date.now())));
+    const end = bounds ? new Date(Date.parse(bounds.until) - 1) : new Date(Number.isFinite(last) ? last : Date.now());
+    return { start, end };
+  }, [bounds, payments, attendance, members, memberships, bookings]);
+  const { start, end } = extent;
   const len = end.getTime() - start.getTime();
-  const pStart = new Date(start.getTime() - len - 1), pEnd = new Date(start.getTime() - 1);
+  const pStart = new Date(+start - len - 1), pEnd = new Date(+start - 1);
 
-  const load = useCallback(async (oid: string, f: Filters) => {
-    setLoading(true);
-    const { start: s, end: e } = range(f);
-    const l = e.getTime() - s.getTime();
-    const from = new Date(s.getTime() - l - 1).toISOString(); // previous period too, for comparison
-    const to = e.toISOString();
-    const lookback = new Date(); lookback.setDate(lookback.getDate() - 60);
-    const attFrom = new Date(Math.min(new Date(from).getTime(), lookback.getTime())).toISOString();
-    const [p, m, ms, a, c, b] = await Promise.all([
-      supabase.from("payments").select("total_paise, paid_at, method, member_id, memberships(membership_plans(id, name))").eq("org_id", oid).eq("status", "paid").gte("paid_at", from).lte("paid_at", to),
-      supabase.from("members").select("id, created_at, full_name, phone, primary_goal, sex").eq("org_id", oid),
-      supabase.from("memberships").select("member_id, start_date, end_date, status, membership_plans(id, name, price_paise, duration_days)").eq("org_id", oid),
-      supabase.from("attendance_logs").select("check_in_at, member_id").eq("org_id", oid).gte("check_in_at", attFrom).lte("check_in_at", to),
-      supabase.from("classes").select("id, name, capacity").eq("org_id", oid).eq("is_active", true),
-      supabase.from("class_bookings").select("class_id, booked_for").eq("org_id", oid).eq("status", "booked").gte("booked_for", from.slice(0, 10)).lte("booked_for", to.slice(0, 10)),
-    ]);
-    setPayments((p.data as unknown as PaymentRow[]) || []);
-    setMembers((m.data as MemberRow[]) || []);
-    setMemberships((ms.data as unknown as MembershipRow[]) || []);
-    setAttendance((a.data as AttendanceRow[]) || []);
-    setClasses((c.data as ClassRow[]) || []);
-    setBookings((b.data as BookingRow[]) || []);
-    setLoading(false);
-  }, []);
+  useEffect(() => {
+    if (!orgId) return;
+    const oid = orgId;
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      setReportError(false);
+      const prior = previousPeriod(bounds);
+      const comparison = bounds && prior ? { start: prior.start, until: bounds.until } : null;
+      const attendanceWindow = comparison && {
+        ...comparison,
+        start: utcDay(new Date(Math.min(Date.parse(comparison.start), Date.parse(comparison.until) - 60 * 86400000))),
+      };
+      const [p, m, ms, a, c, b] = await Promise.all([
+        reportRows(() => withDateBounds(supabase.from("payments").select("total_paise, paid_at, method, member_id, memberships(membership_plans(id, name))").eq("org_id", oid).eq("status", "paid"), "paid_at", comparison), controller.signal),
+        reportRows(() => {
+          const query = supabase.from("members").select("id, created_at, full_name, phone, primary_goal, sex").eq("org_id", oid);
+          return bounds ? query.lt("created_at", bounds.until + "T00:00:00Z") : query;
+        }, controller.signal),
+        reportRows(() => {
+          const query = supabase.from("memberships").select("member_id, start_date, end_date, status, membership_plans(id, name, price_paise, duration_days)").eq("org_id", oid);
+          return comparison ? query.gte("end_date", comparison.start).or(`start_date.lt.${comparison.until},start_date.is.null`) : query;
+        }, controller.signal),
+        reportRows(() => withDateBounds(supabase.from("attendance_logs").select("check_in_at, member_id").eq("org_id", oid), "check_in_at", attendanceWindow), controller.signal),
+        reportRows(() => supabase.from("classes").select("id, name, capacity").eq("org_id", oid).eq("is_active", true), controller.signal),
+        reportRows(() => withDateBounds(supabase.from("class_bookings").select("class_id, booked_for").eq("org_id", oid).eq("status", "booked"), "booked_for", bounds, true), controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      setPayments((p.data as unknown as PaymentRow[]) || []);
+      setMembers((m.data as MemberRow[]) || []);
+      setMemberships((ms.data as unknown as MembershipRow[]) || []);
+      setAttendance((a.data as AttendanceRow[]) || []);
+      setClasses((c.data as ClassRow[]) || []);
+      setBookings((b.data as BookingRow[]) || []);
+    }
+    load().catch(() => { if (!controller.signal.aborted) setReportError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [orgId, bounds]);
 
   useEffect(() => {
     (async () => {
@@ -392,7 +413,7 @@ export default function ReportsPage() {
       setOrgId(role.org_id);
       const { data: pl } = await supabase.from("membership_plans").select("id, name, price_paise, duration_days").eq("org_id", role.org_id);
       setPlans((pl as Plan[]) || []);
-      await load(role.org_id, filters);
+
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -400,15 +421,14 @@ export default function ReportsPage() {
   function apply(next: Partial<Filters>) {
     const f = { ...filters, ...next };
     setFilters(f);
-    const needsReload = "period" in next || "from" in next || "to" in next;
-    if (needsReload && orgId && (f.period !== "custom" || (f.from && f.to))) load(orgId, f);
+
   }
 
   /* ───────── Derived data ───────── */
   const d = useMemo(() => {
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const inCur = (iso: string) => { const t = new Date(iso).getTime(); return t >= start.getTime() && t <= end.getTime(); };
-    const inPrev = (iso: string) => { const t = new Date(iso).getTime(); return t >= pStart.getTime() && t <= pEnd.getTime(); };
+    const today = bounds ? new Date(end) : new Date(); today.setUTCHours(0, 0, 0, 0);
+    const inCur = (iso: string) => { if (!bounds) return true; const t = new Date(iso).getTime(); return t >= start.getTime() && t <= end.getTime(); };
+    const inPrev = (iso: string) => { if (!bounds) return false; const t = new Date(iso).getTime(); return t >= pStart.getTime() && t <= pEnd.getTime(); };
 
     // Member-level filters (gender, goal) narrow everything member-based
     const term = filters.member.trim().toLowerCase();
@@ -417,8 +437,8 @@ export default function ReportsPage() {
       (!filters.goal || m.primary_goal === filters.goal) &&
       (!term || m.full_name.toLowerCase().includes(term) || (m.phone ?? "").includes(term))).map((m) => m.id));
     const mFiltered = !!(filters.gender || filters.goal || term);
-    const dayOk = (iso: string) => !filters.days.length || filters.days.includes((new Date(iso).getDay() + 6) % 7);
-    const bandOk = (iso: string) => { if (filters.band === null) return true; const h = new Date(iso).getHours(); const [s0, e0] = BANDS[filters.band]; return h >= s0 && h < e0; };
+    const dayOk = (iso: string) => !filters.days.length || filters.days.includes((new Date(iso).getUTCDay() + 6) % 7);
+    const bandOk = (iso: string) => { if (filters.band === null) return true; const h = new Date(iso).getUTCHours(); const [s0, e0] = BANDS[filters.band]; return h >= s0 && h < e0; };
     const minA = parseFloat(filters.minAmt) * 100, maxA = parseFloat(filters.maxAmt) * 100;
     const okMember = (id: string) => !mFiltered || memberOk.has(id);
 
@@ -431,13 +451,13 @@ export default function ReportsPage() {
     const revenue = sum(payCur), revenuePrev = sum(payPrev);
 
     const ms = memberships.filter((x) => okMember(x.member_id) && (!filters.planId || x.membership_plans?.id === filters.planId));
-    const activeMs = ms.filter((x) => x.status === "active" && new Date(`${x.end_date.slice(0, 10)}T23:59:59`) >= today);
+    const activeMs = ms.filter((x) => (x.status === "active" || (bounds && end < new Date() && x.status === "expired")) && new Date(`${x.end_date.slice(0, 10)}T23:59:59Z`) >= today);
     const activeIds = new Set(activeMs.map((x) => x.member_id));
     const mrr = activeMs.reduce((s, x) => s + ((x.membership_plans?.price_paise ?? 0) / Math.max(1, x.membership_plans?.duration_days ?? 30)) * 30, 0);
 
     const mem = members.filter((m) => okMember(m.id));
     const newCur = mem.filter((m) => inCur(m.created_at)).length, newPrev = mem.filter((m) => inPrev(m.created_at)).length;
-    const lapsedIn = (fn: (iso: string) => boolean) => new Set(ms.filter((x) => fn(`${x.end_date.slice(0, 10)}T12:00:00`) && !activeIds.has(x.member_id)).map((x) => x.member_id)).size;
+    const lapsedIn = (fn: (iso: string) => boolean) => new Set(ms.filter((x) => fn(`${x.end_date.slice(0, 10)}T12:00:00Z`) && !activeIds.has(x.member_id)).map((x) => x.member_id)).size;
     const lapsedCur = lapsedIn(inCur), lapsedPrev = lapsedIn(inPrev);
     const retention = activeIds.size + lapsedCur ? Math.round((activeIds.size / (activeIds.size + lapsedCur)) * 100) : 100;
     const retentionPrev = activeIds.size + lapsedPrev ? Math.round((activeIds.size / (activeIds.size + lapsedPrev)) * 100) : 100;
@@ -447,8 +467,8 @@ export default function ReportsPage() {
     const visitors = new Set(attCur.map((a) => a.member_id)).size;
 
     // Renewals due in the next 30 days
-    const in30 = new Date(today); in30.setDate(in30.getDate() + 30);
-    const renewals = activeMs.filter((x) => { const e = new Date(`${x.end_date.slice(0, 10)}T00:00:00`); return e >= today && e <= in30; })
+    const in30 = new Date(today); in30.setUTCDate(in30.getUTCDate() + 30);
+    const renewals = activeMs.filter((x) => { const e = new Date(`${x.end_date.slice(0, 10)}T00:00:00Z`); return e >= today && e <= in30; })
       .sort((a, b) => a.end_date.localeCompare(b.end_date));
     const renewalValue = renewals.reduce((s, x) => s + (x.membership_plans?.price_paise ?? 0), 0);
 
@@ -456,29 +476,47 @@ export default function ReportsPage() {
     const lastVisit = new Map<string, number>();
     att.forEach((a) => { const t = new Date(a.check_in_at).getTime(); if (t > (lastVisit.get(a.member_id) ?? 0)) lastVisit.set(a.member_id, t); });
     const atRisk = [...activeIds].map((id) => ({ id, last: lastVisit.get(id) ?? 0 }))
-      .filter((x) => !x.last || Date.now() - x.last > 14 * 86400000).sort((a, b) => a.last - b.last);
+      .filter((x) => !x.last || (bounds ? +end : Date.now()) - x.last > 14 * 86400000).sort((a, b) => a.last - b.last);
 
     // Trend buckets: days for ≤ 92 days, else months
     const gb: "day" | "week" | "month" = filters.groupBy !== "auto" ? filters.groupBy : len <= 45 * 86400000 ? "day" : len <= 120 * 86400000 ? "week" : "month";
     const byDay = gb === "day";
-    const weekKey = (dt: Date) => { const x = new Date(dt); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
+    const weekKey = (dt: Date) => { const x = new Date(dt); x.setUTCHours(0, 0, 0, 0); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return dayKey(x); };
     const buckets: { key: string; label: string; rev: number; prev: number; checkins: number; joins: number; lapses: number; pays: number }[] = [];
     const blank = { rev: 0, prev: 0, checkins: 0, joins: 0, lapses: 0, pays: 0 };
-    if (gb === "day") {
-      for (let t = new Date(start); t <= end; t.setDate(t.getDate() + 1)) buckets.push({ key: dayKey(t), label: t.toLocaleDateString("en-IN", { day: "numeric", month: "short" }), ...blank });
-    } else if (gb === "week") {
-      const t = new Date(weekKey(start) + "T00:00:00");
-      for (; t <= end; t.setDate(t.getDate() + 7)) buckets.push({ key: dayKey(t), label: `Wk ${t.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`, ...blank });
+    const keyOf = (dt: Date) => gb === "day" ? dayKey(dt) : gb === "week" ? weekKey(dt) : monthKey(dt);
+    const first = new Date(gb === "week" ? weekKey(start) : start);
+    if (gb === "month") first.setUTCDate(1);
+    const keys = new Set<string>();
+    // Keep very long custom ranges usable even when the user explicitly groups by day.
+    const approxBuckets = len / (86400000 * (gb === "month" ? 30 : gb === "week" ? 7 : 1));
+    if (approxBuckets > 2000) {
+      const include = (value: string) => { if (inCur(value)) keys.add(keyOf(new Date(value))); };
+      payCur.forEach(row => include(row.paid_at));
+      payPrev.forEach(row => include(new Date(Date.parse(row.paid_at) + len + 1).toISOString()));
+      attCur.forEach(row => include(row.check_in_at));
+      mem.forEach(row => include(row.created_at));
+      ms.forEach(row => include(row.end_date));
     } else {
-      for (let t = new Date(start.getFullYear(), start.getMonth(), 1); t <= end; t.setMonth(t.getMonth() + 1)) buckets.push({ key: monthKey(t), label: t.toLocaleDateString("en-IN", { month: "short", year: "2-digit" }), ...blank });
+      for (const t = first; t <= end;) {
+        keys.add(keyOf(t));
+        if (gb === "month") t.setUTCMonth(t.getUTCMonth() + 1);
+        else t.setUTCDate(t.getUTCDate() + (gb === "week" ? 7 : 1));
+      }
+    }
+    const formatter = new Intl.DateTimeFormat("en-IN", gb === "month"
+      ? { timeZone: "UTC", month: "short", year: "2-digit" }
+      : { timeZone: "UTC", day: "numeric", month: "short" });
+    for (const key of [...keys].sort()) {
+      const date = new Date(gb === "month" ? key + "-01" : key);
+      buckets.push({ key, label: (gb === "week" ? "Wk " : "") + formatter.format(date), ...blank });
     }
     const idx = new Map(buckets.map((b, i) => [b.key, i]));
-    const keyOf = (dt: Date) => (gb === "day" ? dayKey(dt) : gb === "week" ? weekKey(dt) : monthKey(dt));
     payCur.forEach((p) => { const i = idx.get(keyOf(new Date(p.paid_at))); if (i !== undefined) { buckets[i].rev += p.total_paise; buckets[i].pays++; } });
     payPrev.forEach((p) => { const shifted = new Date(new Date(p.paid_at).getTime() + len + 1); const i = idx.get(keyOf(shifted)); if (i !== undefined) buckets[i].prev += p.total_paise; });
     attCur.forEach((a) => { const i = idx.get(keyOf(new Date(a.check_in_at))); if (i !== undefined) buckets[i].checkins++; });
     mem.forEach((m) => { if (!inCur(m.created_at)) return; const i = idx.get(keyOf(new Date(m.created_at))); if (i !== undefined) buckets[i].joins++; });
-    ms.forEach((x) => { const iso = `${x.end_date.slice(0, 10)}T12:00:00`; if (!inCur(iso) || activeIds.has(x.member_id)) return; const i = idx.get(keyOf(new Date(iso))); if (i !== undefined) buckets[i].lapses++; });
+    ms.forEach((x) => { const iso = `${x.end_date.slice(0, 10)}T12:00:00Z`; if (!inCur(iso) || activeIds.has(x.member_id)) return; const i = idx.get(keyOf(new Date(iso))); if (i !== undefined) buckets[i].lapses++; });
 
     // Revenue by plan / method
     const byPlan = new Map<string, number>(), byMethod = new Map<string, number>();
@@ -491,7 +529,7 @@ export default function ReportsPage() {
     const bands = [[5, 8, "5–8am"], [8, 11, "8–11am"], [11, 16, "11–4pm"], [16, 19, "4–7pm"], [19, 23, "7–11pm"]] as const;
     const peak = DOW.map(() => bands.map(() => 0));
     attCur.forEach((a) => {
-      const t = new Date(a.check_in_at); const dow = (t.getDay() + 6) % 7; const h = t.getHours();
+      const t = new Date(a.check_in_at); const dow = (t.getUTCDay() + 6) % 7; const h = t.getUTCHours();
       const bi = bands.findIndex(([s, e]) => h >= s && h < e); if (bi >= 0) peak[dow][bi]++;
     });
     const peakMax = Math.max(1, ...peak.flat());
@@ -508,7 +546,7 @@ export default function ReportsPage() {
 
     // Class fill
     const fill = classes.map((c) => {
-      const curB = bookings.filter((b) => b.class_id === c.id && inCur(`${b.booked_for}T12:00:00`));
+      const curB = bookings.filter((b) => b.class_id === c.id && inCur(`${b.booked_for}T12:00:00Z`));
       const sessions = new Set(curB.map((b) => b.booked_for)).size || 1;
       return { name: c.name, pct: Math.min(100, Math.round((curB.length / (c.capacity * sessions)) * 100)), booked: curB.length };
     }).sort((a, b) => b.pct - a.pct);
@@ -530,7 +568,7 @@ export default function ReportsPage() {
       fill, classFill, mix: [...mix.entries()].map(([name, v]) => ({ name, v })).sort((a, b) => b.v - a.v),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payments, members, memberships, attendance, classes, bookings, filters, start.getTime(), end.getTime()]);
+  }, [payments, members, memberships, attendance, classes, bookings, filters, start.getTime(), end.getTime(), bounds]);
 
   const methodsAvail = useMemo(() => [...new Set(payments.map((p) => p.method ?? "other"))], [payments]);
   const goalsAvail = useMemo(() => [...new Set(members.map((m) => m.primary_goal).filter(Boolean))] as string[], [members]);
@@ -543,7 +581,7 @@ export default function ReportsPage() {
     payments: { icon: Wallet, value: <Num v={d.payCount} />, delta: compare ? <Delta now={d.payCount} prev={d.payPrev} /> : null },
     avg_ticket: { icon: Wallet, value: <Num v={d.avgTicket} money />, delta: compare ? <Delta now={d.avgTicket} prev={d.avgTicketPrev} /> : null },
     mrr: { icon: Repeat, value: <Num v={d.mrr} money />, foot: "from active plans" },
-    active: { icon: Users, value: <Num v={d.active} />, foot: "right now" },
+    active: { icon: Users, value: <Num v={d.active} />, foot: "at period end" },
     new: { icon: UserPlus, value: <Num v={d.newCur} />, delta: compare ? <Delta now={d.newCur} prev={d.newPrev} /> : null },
     churn: { icon: UserMinus, value: <Num v={d.lapsedCur} />, delta: compare ? <Delta now={d.lapsedCur} prev={d.lapsedPrev} invert /> : null },
     retention: { icon: Target, value: <span className="rp-num">{d.retention}%</span>, delta: compare ? <Delta now={d.retention} prev={d.retentionPrev} /> : null },
@@ -554,7 +592,7 @@ export default function ReportsPage() {
   };
 
   /* ───────── Cards ───────── */
-  const rangeLabel = `${start.toLocaleDateString("en-IN", { day: "numeric", month: "short" })} – ${end.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`;
+  const rangeLabel = !bounds ? "All Time" : `${start.toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short" })} – ${end.toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })}`;
   const H = 200;
   // Cumulative series: running totals read far better than spiky daily sums
   let runC = 0, runP = 0;
@@ -723,7 +761,7 @@ export default function ReportsPage() {
         {d.renewals.length === 0 ? empty("Nothing due in the next 30 days") : (
           <div className="rp-list">
             {d.renewals.slice(0, 6).map((x) => {
-              const m = d.nameOf.get(x.member_id); const days = Math.ceil((new Date(`${x.end_date.slice(0, 10)}T23:59:59`).getTime() - Date.now()) / 86400000);
+              const m = d.nameOf.get(x.member_id); const days = Math.ceil((new Date(`${x.end_date.slice(0, 10)}T23:59:59Z`).getTime() - (bounds ? +end : Date.now())) / 86400000);
               return (
                 <Link key={x.member_id + x.end_date} href={`/dashboard/members/${x.member_id}`} className="rp-li">
                   <Avatar name={m?.full_name ?? "?"} size={28} />
@@ -746,7 +784,7 @@ export default function ReportsPage() {
               return (
                 <Link key={x.id} href={`/dashboard/members/${x.id}`} className="rp-li">
                   <Avatar name={m?.full_name ?? "?"} size={28} />
-                  <span className="rp-li-t"><b>{m?.full_name ?? "Member"}</b><small>{x.last ? `Last visit ${Math.floor((Date.now() - x.last) / 86400000)} days ago` : "No visits recorded"}</small></span>
+                  <span className="rp-li-t"><b>{m?.full_name ?? "Member"}</b><small>{x.last ? `Last visit ${Math.floor(((bounds ? +end : Date.now()) - x.last) / 86400000)} days ago` : "No visits recorded"}</small></span>
                   {m?.phone && <a className="rp-chip" href={`https://wa.me/${m.phone.replace(/\D/g, "").length === 10 ? "91" : ""}${m.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>WhatsApp</a>}
                 </Link>
               );
@@ -831,7 +869,7 @@ export default function ReportsPage() {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows: string[][] = [
       ["Report", rangeLabel], [],
-      ["Metric", "This period", "Previous period"],
+      ["Metric", "This period", ...(compare ? ["Previous period"] : [])],
       ["Revenue (₹)", String(rupees(d.revenue)), String(rupees(d.revenuePrev))],
       ["Payments", String(d.payCount), String(d.payPrev)],
       ["New members", String(d.newCur), String(d.newPrev)],
@@ -842,7 +880,7 @@ export default function ReportsPage() {
       ...d.buckets.map((b) => [b.label, String(rupees(b.rev)), String(b.checkins), String(b.joins), String(b.lapses)]),
     ];
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([rows.map((r) => (!compare && r.length === 3 ? r.slice(0, 2) : r).map(esc).join(",")).join("\n")], { type: "text/csv" }));
     a.download = `report-${dayKey(start)}-to-${dayKey(end)}.csv`;
     a.click();
   }
@@ -858,7 +896,8 @@ export default function ReportsPage() {
           <div><h1>Reports</h1><p>{rangeLabel}{compare ? " · compared with the previous period" : ""}</p></div>
         </div>
         <div className="rp-head-actions">
-          <button type="button" className="ps-btn ps-btn--secondary" onClick={exportCSV} disabled={loading}><Download size={15} /><span>Export</span></button>
+          <DateRangeFilter />
+          <button type="button" className="ps-btn ps-btn--secondary" onClick={exportCSV} disabled={loading || reportError}><Download size={15} /><span>Export</span></button>
           <button type="button" className={`ps-btn ${editing ? "ps-btn--primary" : "ps-btn--secondary"}`} onClick={() => setEditing((e) => !e)}>
             {editing ? <Check size={15} /> : <LayoutGrid size={15} />}<span>{editing ? "Done" : "Edit layout"}</span>
           </button>
@@ -870,16 +909,6 @@ export default function ReportsPage() {
       </nav>
 
       <div className="rp-filters">
-        <div className="rp-seg" role="group" aria-label="Period">
-          {PERIODS.map((p) => <button key={p.key} type="button" aria-pressed={filters.period === p.key} onClick={() => apply({ period: p.key })}>{p.label}</button>)}
-        </div>
-        {filters.period === "custom" && (
-          <div className="rp-dates">
-            <input type="date" value={filters.from} onChange={(e) => apply({ from: e.target.value })} aria-label="From" />
-            <span>to</span>
-            <input type="date" value={filters.to} onChange={(e) => apply({ to: e.target.value })} aria-label="To" />
-          </div>
-        )}
         {has("plan") && (
           <select className="rp-select" value={filters.planId} onChange={(e) => apply({ planId: e.target.value })} aria-label="Plan">
             <option value="">All plans</option>
@@ -892,7 +921,7 @@ export default function ReportsPage() {
         <select className="rp-select" value={filters.groupBy} onChange={(e) => apply({ groupBy: e.target.value as GroupBy })} aria-label="Group by">
           <option value="auto">Group: auto</option><option value="day">By day</option><option value="week">By week</option><option value="month">By month</option>
         </select>
-        <label className="rp-compare"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />Compare</label>
+        <label className="rp-compare"><input type="checkbox" checked={compare} disabled={!bounds} onChange={(e) => setCompare(e.target.checked)} />Compare</label>
         {moreOpen && TAB_FILTERS[tab].length > 0 && (
           <div className="rp-more-row">
             {has("member") && <label className="rp-fsearch"><input type="search" placeholder="Member name or phone" value={filters.member} onChange={(e) => apply({ member: e.target.value })} /></label>}
@@ -956,6 +985,7 @@ export default function ReportsPage() {
         </div>
       )}
 
+      {reportError ? <p role="alert">Could not load this date range.</p> : <>
       {/* KPI strip */}
       <div className="rp-kpis" style={{ ["--n" as string]: layout.kpis.length, ["--n2" as string]: Math.ceil(layout.kpis.length / 2) } as React.CSSProperties}>
         {layout.kpis.map((k) => {
@@ -992,7 +1022,7 @@ export default function ReportsPage() {
       {!loading && tab === "revenue" && (
         <DetailTable title="Payments" file={`payments-${dayKey(start)}`} rows={d.payCur} defaultSort="date" empty="No payments match these filters"
           cols={[
-            { key: "date", label: "Date", get: (p: PaymentRow) => p.paid_at, show: (p) => new Date(p.paid_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) },
+            { key: "date", label: "Date", get: (p: PaymentRow) => p.paid_at, show: (p) => new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) },
             { key: "member", label: "Member", get: (p) => d.nameOf.get(p.member_id)?.full_name ?? "—", show: (p) => <Link href={`/dashboard/members/${p.member_id}`} className="rp-tlink">{d.nameOf.get(p.member_id)?.full_name ?? "—"}</Link> },
             { key: "plan", label: "Plan", get: (p) => p.memberships?.membership_plans?.name ?? "Other" },
             { key: "method", label: "Method", get: (p) => METHOD_LABEL[p.method ?? ""] ?? p.method ?? "Other" },
@@ -1003,7 +1033,7 @@ export default function ReportsPage() {
         <DetailTable title="New members" file={`new-members-${dayKey(start)}`} rows={d.mem.filter((m) => d.inCur(m.created_at))} defaultSort="joined" empty="No one joined in this period"
           cols={[
             { key: "name", label: "Member", get: (m: MemberRow) => m.full_name, show: (m) => <Link href={`/dashboard/members/${m.id}`} className="rp-tlink">{m.full_name}</Link> },
-            { key: "joined", label: "Joined", get: (m) => m.created_at, show: (m) => new Date(m.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) },
+            { key: "joined", label: "Joined", get: (m) => m.created_at, show: (m) => new Date(m.created_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) },
             { key: "phone", label: "Phone", get: (m) => m.phone ?? "—" },
             { key: "goal", label: "Goal", get: (m) => (m.primary_goal ? GOAL_LABEL[m.primary_goal] ?? m.primary_goal : "—") },
             { key: "status", label: "Status", get: (m) => (d.activeIds.has(m.id) ? "Active" : "No active plan"), show: (m) => <span className={`rp-chip ${d.activeIds.has(m.id) ? "" : "rp-chip--warn"}`}>{d.activeIds.has(m.id) ? "Active" : "No active plan"}</span> },
@@ -1019,7 +1049,7 @@ export default function ReportsPage() {
               { key: "name", label: "Member", get: (r: { id: string; n: number; last: number }) => d.nameOf.get(r.id)?.full_name ?? "—", show: (r) => <Link href={`/dashboard/members/${r.id}`} className="rp-tlink">{d.nameOf.get(r.id)?.full_name ?? "—"}</Link> },
               { key: "visits", label: "Visits", get: (r) => r.n, right: true },
               { key: "perweek", label: "Per week", get: (r) => Math.round((r.n / Math.max(1, len / (7 * 86400000))) * 10) / 10, right: true },
-              { key: "last", label: "Last visit", get: (r) => r.last, show: (r) => new Date(r.last).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) },
+              { key: "last", label: "Last visit", get: (r) => r.last, show: (r) => new Date(r.last).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short" }) },
             ]} />
         );
       })()}
@@ -1028,8 +1058,8 @@ export default function ReportsPage() {
           cols={[
             { key: "name", label: "Member", get: (x: MembershipRow) => d.nameOf.get(x.member_id)?.full_name ?? "—", show: (x) => <Link href={`/dashboard/members/${x.member_id}`} className="rp-tlink">{d.nameOf.get(x.member_id)?.full_name ?? "—"}</Link> },
             { key: "plan", label: "Plan", get: (x) => x.membership_plans?.name ?? "—" },
-            { key: "ends", label: "Ends", get: (x) => -new Date(x.end_date).getTime(), show: (x) => new Date(x.end_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) },
-            { key: "last", label: "Last visit", get: (x) => d.lastVisit.get(x.member_id) ?? 0, show: (x) => { const t = d.lastVisit.get(x.member_id); return t ? `${Math.floor((Date.now() - t) / 86400000)}d ago` : "Never" } },
+            { key: "ends", label: "Ends", get: (x) => -new Date(x.end_date).getTime(), show: (x) => new Date(x.end_date).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) },
+            { key: "last", label: "Last visit", get: (x) => d.lastVisit.get(x.member_id) ?? 0, show: (x) => { const t = d.lastVisit.get(x.member_id); return t ? `${Math.floor(((bounds ? +end : Date.now()) - t) / 86400000)}d ago` : "Never" } },
             { key: "value", label: "Value", get: (x) => x.membership_plans?.price_paise ?? 0, right: true, money: true },
           ]} />
       )}
@@ -1041,6 +1071,7 @@ export default function ReportsPage() {
             { key: "fill", label: "Fill rate", get: (c) => c.pct, right: true, show: (c) => <span className="rp-tfill"><i><b style={{ width: `${c.pct}%` }} /></i>{c.pct}%</span> },
           ]} />
       )}
+      </>}
     </div>
   );
 }
@@ -1059,7 +1090,7 @@ const RP_CSS = `
 .rp-title-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #0a66d6, #3c4fe0); box-shadow: 0 8px 18px -8px rgba(10,102,214,0.6); }
 .rp-title h1 { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.025em; color: var(--text-primary); }
 .rp-title p { margin: 1px 0 0; font-size: 13px; color: var(--text-tertiary); }
-.rp-head-actions { display: flex; gap: 8px; }
+.rp-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rp-head-actions .ps-btn { height: 40px; border-radius: 11px; }
 
 .rp-tabs { display: flex; gap: 4px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rp-line); }

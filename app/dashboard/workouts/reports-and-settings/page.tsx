@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, Suspense } from "react";
+import { useRef, useEffect, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,8 @@ import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from "recharts";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -42,6 +44,9 @@ const CHART_PALETTE = ["#0a84ff", "#30b0c7", "#34c759", "#ff9f0a", "#af52de", "#
 
 function WorkoutsReportsAndSettingsContent() {
   const roleData = useRole();
+  const { bounds } = useReportRange();
+  const settingsOrg = useRef<string | null>(null);
+  const [reportError, setReportError] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const { show } = useToast();
@@ -62,6 +67,9 @@ function WorkoutsReportsAndSettingsContent() {
   useEffect(() => {
     if (!roleData.org_id) return;
 
+    const controller = new AbortController();
+    setReportError(false);
+
     async function load() {
       setLoading(true);
       try {
@@ -69,9 +77,10 @@ function WorkoutsReportsAndSettingsContent() {
           { data: programs },
           { data: exercises }
         ] = await Promise.all([
-          supabase.from("workout_programs").select("id, name, goal, difficulty, days_per_week, status").eq("org_id", roleData.org_id),
-          supabase.from("workout_exercises").select("id, name, muscle_group, equipment, category, movement_type").or(`org_id.eq.${roleData.org_id},org_id.is.null`),
+          reportRows(() => withDateBounds(supabase.from("workout_programs").select("id, name, goal, difficulty, days_per_week, status").eq("org_id", roleData.org_id), "created_at", bounds), controller.signal),
+          reportRows(() => withDateBounds(supabase.from("workout_exercises").select("id, name, muscle_group, equipment, category, movement_type").or(`org_id.eq.${roleData.org_id},org_id.is.null`), "created_at", bounds), controller.signal),
         ]);
+        if (controller.signal.aborted) return;
 
         const progs = programs || [];
         setProgramsCount(progs.length);
@@ -141,6 +150,8 @@ function WorkoutsReportsAndSettingsContent() {
           }))
         );
 
+        if (settingsOrg.current === roleData.org_id) return;
+        settingsOrg.current = roleData.org_id;
         const savedSettings = localStorage.getItem(`psync_workout_settings_${roleData.org_id}`);
         if (savedSettings) {
           try {
@@ -148,14 +159,17 @@ function WorkoutsReportsAndSettingsContent() {
           } catch {}
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setReportError(true);
         console.error("Workout reports load error:", err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     load();
-  }, [roleData.org_id]);
+    return () => controller.abort();
+  }, [roleData.org_id, bounds]);
 
   const handleSaveSettings = () => {
     if (!roleData.org_id) return;
@@ -211,8 +225,9 @@ function WorkoutsReportsAndSettingsContent() {
         </div>
 
         <div className="wkt-head-actions">
+          {activeTab === "reports" && <DateRangeFilter />}
           {activeTab === "reports" && (
-            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport}>
+            <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={handleExport} disabled={loading || reportError}>
               <Download size={14} />
               <span>Export CSV</span>
             </button>
@@ -265,7 +280,9 @@ function WorkoutsReportsAndSettingsContent() {
         </div>
       </div>
 
-      {activeTab === "reports" ? (
+      {activeTab === "reports" && loading ? <div role="status" aria-label="Loading report"><Skeleton w="100%" h={120} /></div>
+        : activeTab === "reports" && reportError ? <p role="alert">Could not load this date range.</p>
+        : activeTab === "reports" ? (
         <div className="wkt-content">
           {/* KPIs */}
           <div className="wkt-kpis">
@@ -480,7 +497,7 @@ const WKT_CSS = `
 .wkt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .wkt-head h1 { font-size: 26px; font-weight: 750; margin: 0 0 4px; letter-spacing: -0.02em; }
 .wkt-head p { margin: 0; font-size: 13.5px; color: var(--text-tertiary); }
-.wkt-head-actions { display: flex; align-items: center; gap: 10px; }
+.wkt-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .wkt-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
 .wkt-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }

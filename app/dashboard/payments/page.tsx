@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, utcDay, withDateBounds, previousPeriod, withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { Plus, Search, Banknote, Smartphone, CreditCard, Globe, Wallet, Download, FileText, TrendingUp, TrendingDown, CalendarDays, Receipt, MessageCircle, X, Check } from "lucide-react";
 import { DesignStyles } from "../components/DesignSystem";
@@ -25,33 +27,28 @@ const METHODS: Record<string, { label: string; icon: React.ElementType; badge: s
   online: { label: "Online", icon: Globe,      badge: "" },
 };
 
-type Period = "today" | "7d" | "month" | "last_month" | "all";
-const PERIODS: { key: Period; label: string }[] = [
-  { key: "today", label: "Today" }, { key: "7d", label: "7 days" }, { key: "month", label: "This month" },
-  { key: "last_month", label: "Last month" }, { key: "all", label: "All" },
-];
 const QUICK = [500, 1000, 1500, 2000, 3000, 5000];
 const EMPTY_FORM = { member_id: "", amount: "", method: "cash" as Method, notes: "" };
 
 function dayKey(iso: string) {
-  return new Date(iso).toDateString();
+  return utcDay(new Date(iso));
 }
 
 function dayLabel(iso: string) {
   const d = new Date(iso);
   const today = new Date();
   const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-IN", {
+  yesterday.setUTCDate(today.getUTCDate() - 1);
+  if (utcDay(d) === utcDay(today)) return "Today";
+  if (utcDay(d) === utcDay(yesterday)) return "Yesterday";
+  return d.toLocaleDateString("en-IN", { timeZone: "UTC",
     weekday: "short", day: "numeric", month: "short",
     year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
   });
 }
 
 function timeLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+  return new Date(iso).toLocaleTimeString("en-IN", { timeZone: "UTC", hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 export default function PaymentsPage() {
@@ -62,7 +59,8 @@ export default function PaymentsPage() {
   const [orgDetails, setOrgDetails] = useState({ phone: "", email: "", address: "", gst_number: "", logo_url: "" });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [period, setPeriod] = useState<Period>("month");
+  const { bounds } = useReportRange();
+  const [revision, setRevision] = useState(0);
   const [method, setMethod] = useState<string>("");
   const [sort, setSort] = useState<"new" | "old" | "high" | "low">("new");
   const [minAmt, setMinAmt] = useState("");
@@ -73,16 +71,21 @@ export default function PaymentsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const { toast, show } = useToast();
 
-  async function load(oid: string) {
-    const { data } = await supabase
-      .from("payments")
-      .select("*, members(full_name, phone)")
-      .eq("org_id", oid)
-      .order("paid_at", { ascending: false })
-      .limit(1000);
-    setPayments((data as Payment[]) || []);
-    setLoading(false);
-  }
+  useEffect(() => {
+    if (!orgId) return;
+    const controller = new AbortController();
+    setLoading(true);
+    const prior = previousPeriod(bounds);
+    const window = bounds && prior ? { start: prior.start, until: bounds.until } : null;
+    reportRows(() => withDateBounds(supabase.from("payments").select("*, members(full_name, phone)")
+      .eq("org_id", orgId).order("paid_at", { ascending: false }), "paid_at", window), controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setPayments(data as unknown as Payment[]); })
+      .catch(() => {
+        if (!controller.signal.aborted) { setPayments([]); show("Could not load payments for this range.", "error"); }
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [orgId, bounds, revision, show]);
 
   useEffect(() => {
     async function init() {
@@ -104,7 +107,7 @@ export default function PaymentsPage() {
       }
       const { data: memberData } = await supabase.from("members").select("id, full_name, phone").eq("org_id", roleData.org_id).order("full_name");
       setMembers((memberData as Member[]) || []);
-      await load(roleData.org_id);
+
     }
     init();
   }, []);
@@ -130,7 +133,7 @@ export default function PaymentsPage() {
       show("Couldn't save the payment. Try again.", "error");
       return;
     }
-    await load(orgId);
+    setRevision(value => value + 1);
     setShowForm(false);
     setForm(EMPTY_FORM);
     show(`${formatINR(amount_paise)} recorded`);
@@ -138,20 +141,7 @@ export default function PaymentsPage() {
 
   const q = search.trim().toLowerCase();
   const now = new Date();
-  const startOf = (p: Period) => {
-    const d = new Date(); d.setHours(0, 0, 0, 0);
-    if (p === "7d") d.setDate(d.getDate() - 6);
-    if (p === "month") d.setDate(1);
-    if (p === "last_month") return new Date(d.getFullYear(), d.getMonth() - 1, 1);
-    if (p === "all") return new Date(0);
-    return d;
-  };
-  const inPeriod = (iso: string) => {
-    const t = new Date(iso);
-    if (period === "last_month") return t >= startOf("last_month") && t < new Date(now.getFullYear(), now.getMonth(), 1);
-    return t >= startOf(period);
-  };
-  const periodRows = payments.filter((p) => inPeriod(p.paid_at));
+  const periodRows = payments.filter(payment => withinRange(payment.paid_at, bounds));
   const minP = parseFloat(minAmt) * 100, maxP = parseFloat(maxAmt) * 100;
   const filtered = periodRows.filter((p) =>
     (!method || (p.method || "other") === method) &&
@@ -180,24 +170,17 @@ export default function PaymentsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered.map((p) => p.id).join(), sort]);
 
-  const thisMonth = payments.filter((p) => {
-    const d = new Date(p.paid_at);
-    const now = new Date();
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  });
-  const totalThisMonth = thisMonth.reduce((sum, p) => sum + p.total_paise, 0);
-  const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastMonthSameDay = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate(), 23, 59, 59);
-  const lastMonthToDate = payments.filter((p) => { const d = new Date(p.paid_at); return d >= lastMonthStart && d <= lastMonthSameDay; }).reduce((s0, p) => s0 + p.total_paise, 0);
-  const todayTotal = payments.filter((p) => new Date(p.paid_at).toDateString() === now.toDateString()).reduce((s0, p) => s0 + p.total_paise, 0);
+  const todayTotal = periodRows.filter(p => dayKey(p.paid_at) === utcDay(now)).reduce((sum, p) => sum + p.total_paise, 0);
   const periodTotal = periodRows.reduce((s0, p) => s0 + p.total_paise, 0);
   const avgPayment = periodRows.length ? periodTotal / periodRows.length : 0;
-  const monthDelta = lastMonthToDate ? Math.round(((totalThisMonth - lastMonthToDate) / lastMonthToDate) * 100) : null;
+  const prior = previousPeriod(bounds);
+  const priorTotal = prior ? payments.reduce((sum, p) => sum + (withinRange(p.paid_at, prior) ? p.total_paise : 0), 0) : 0;
+  const delta = priorTotal ? Math.round((periodTotal - priorTotal) / priorTotal * 100) : null;
   function receiptLink(p: Payment) {
     const ph = p.members?.phone; if (!ph) return null;
     const d = ph.replace(/\D/g, ""); const num = d.length === 10 ? `91${d}` : d;
     const first = (p.members?.full_name || "").split(" ")[0];
-    const text = `Hi ${first}, we've received your payment of ${formatINR(p.total_paise)} on ${new Date(p.paid_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}${p.method ? ` via ${METHODS[p.method]?.label ?? p.method}` : ""}. Thank you! – ${orgName}`;
+    const text = `Hi ${first}, we've received your payment of ${formatINR(p.total_paise)} on ${new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })}${p.method ? ` via ${METHODS[p.method]?.label ?? p.method}` : ""}. Thank you! – ${orgName}`;
     return `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
   }
 
@@ -205,8 +188,8 @@ export default function PaymentsPage() {
     const rows = [
       ["Date", "Time", "Member", "Phone", "Amount (₹)", "Method", "Note", "Status"],
       ...filtered.map((p) => [
-        new Date(p.paid_at).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }),
-        new Date(p.paid_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }),
+        new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" }),
+        new Date(p.paid_at).toLocaleTimeString("en-IN", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: true }),
         p.members?.full_name ?? "",
         p.members?.phone ?? "",
         (p.total_paise / 100).toFixed(2),
@@ -235,7 +218,7 @@ export default function PaymentsPage() {
     const sgst = gstTotal / 2;
 
     const fmt = (n: number) => "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const date = new Date(p.paid_at).toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" });
+    const date = new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "2-digit", month: "long", year: "numeric" });
     const invoiceNo = `INV-${p.id.slice(0, 8).toUpperCase()}`;
     const memberName = p.members?.full_name || "Member";
     const memberPhone = p.members?.phone || "";
@@ -442,11 +425,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
         <div className="py-title">
           <div>
             <h1>Payments</h1>
-            <p>{loading ? "\u00a0" : `${formatINR(totalThisMonth)} collected this month from ${thisMonth.length} payment${thisMonth.length === 1 ? "" : "s"}`}</p>
+            <p>{loading ? "\u00a0" : `${formatINR(periodTotal)} collected in this period from ${periodRows.length} payment${periodRows.length === 1 ? "" : "s"}`}</p>
           </div>
         </div>
         <div className="py-actions">
-          <button type="button" className="ps-btn ps-btn--secondary" onClick={exportCSV} disabled={filtered.length === 0} title="Export the payments shown as CSV">
+          <DateRangeFilter />
+          <button type="button" className="ps-btn ps-btn--secondary" onClick={exportCSV} disabled={loading || filtered.length === 0} title="Export the payments shown as CSV">
             <Download size={15} strokeWidth={2.2} /><span>Export</span>
           </button>
           <button type="button" className="ps-btn ps-btn--primary" onClick={() => setShowForm(true)}>
@@ -454,19 +438,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
           </button>
         </div>
         <div className="py-kpis">
-          <div className="py-kpi py-kpi--hero"><span className="py-kpi-icon"><Wallet size={15} /></span><div><small>This month</small><b>{loading ? "–" : formatINR(totalThisMonth)}</b>
-            {!loading && monthDelta !== null && <em className={monthDelta >= 0 ? "up" : "down"}>{monthDelta >= 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}{Math.abs(monthDelta)}% vs same days last month</em>}</div></div>
+          <div className="py-kpi py-kpi--hero"><span className="py-kpi-icon"><Wallet size={15} /></span><div><small>Collected in period</small><b>{loading ? "–" : formatINR(periodTotal)}</b>
+            {!loading && delta !== null && <em className={delta >= 0 ? "up" : "down"}>{delta >= 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}{Math.abs(delta)}% vs previous period</em>}</div></div>
           <div className="py-kpi"><span className="py-kpi-icon"><CalendarDays size={15} /></span><div><small>Today</small><b>{loading ? "–" : formatINR(todayTotal)}</b></div></div>
-          <div className="py-kpi"><span className="py-kpi-icon"><Receipt size={15} /></span><div><small>Payments ({PERIODS.find((p) => p.key === period)?.label.toLowerCase()})</small><b>{loading ? "–" : periodRows.length}</b></div></div>
+          <div className="py-kpi"><span className="py-kpi-icon"><Receipt size={15} /></span><div><small>Payments in period</small><b>{loading ? "–" : periodRows.length}</b></div></div>
           <div className="py-kpi"><span className="py-kpi-icon"><TrendingUp size={15} /></span><div><small>Avg. payment</small><b>{loading ? "–" : formatINR(Math.round(avgPayment))}</b></div></div>
         </div>
       </header>
 
       <div className="py-toolbar">
         <div className="py-row">
-          <div className="py-seg" role="tablist" aria-label="Period">
-            {PERIODS.map((p) => <button key={p.key} type="button" role="tab" aria-selected={period === p.key} onClick={() => setPeriod(p.key)}>{p.label}</button>)}
-          </div>
           <label className="py-search"><Search size={16} />
             <input type="search" enterKeyHint="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search member, phone or note" aria-label="Search payments" />
           </label>
@@ -504,11 +485,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
       ) : groups.length === 0 ? (
         <div className="py-empty">
           <span className="py-empty-icon"><Wallet size={20} /></span>
-          <strong>{payments.length === 0 ? "No payments yet" : "No payments match"}</strong>
-          <p>{payments.length === 0 ? "Record a cash or UPI payment and it will show up here." : "Try another period, method or search."}</p>
-          {payments.length === 0
+          <strong>{periodRows.length === 0 ? "No payments yet" : "No payments match"}</strong>
+          <p>{periodRows.length === 0 ? "No payments in the selected date range." : "Try another period, method or search."}</p>
+          {periodRows.length === 0
             ? <button type="button" className="ps-btn ps-btn--primary ps-btn--sm" onClick={() => setShowForm(true)}><Plus size={14} /> Record payment</button>
-            : <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => { setPeriod("all"); setSearch(""); setMethod(""); setMinAmt(""); setMaxAmt(""); }}>Show all payments</button>}
+            : <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => { setSearch(""); setMethod(""); setMinAmt(""); setMaxAmt(""); }}>Clear search and amount filters</button>}
         </div>
       ) : (
         <div className="py-card">
@@ -523,7 +504,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
                   <div key={p.id} className="py-tr">
                     <span className="py-who">
                       <Avatar name={p.members?.full_name || "?"} size={36} />
-                      <span className="py-text"><b>{p.members?.full_name || "Unknown member"}</b><small>{p.notes || (sort === "high" || sort === "low" ? new Date(p.paid_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : timeLabel(p.paid_at))}</small></span>
+                      <span className="py-text"><b>{p.members?.full_name || "Unknown member"}</b><small>{p.notes || (sort === "high" || sort === "low" ? new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short" }) : timeLabel(p.paid_at))}</small></span>
                     </span>
                     <span className="py-hide-sm"><span className="py-pill"><Icon size={12} />{m?.label ?? "Other"}</span></span>
                     <span className="py-amount"><b>{formatINR(p.total_paise)}</b><small>{timeLabel(p.paid_at)}</small></span>
@@ -638,7 +619,7 @@ html.dark .py, html[data-theme="dark"] .py { --py-line: var(--border); }
 .py-title-icon { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #0a66d6, #3c4fe0); box-shadow: 0 8px 18px -8px rgba(10,102,214,0.6); flex-shrink: 0; }
 .py-title h1 { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.025em; color: var(--text-primary); }
 .py-title p { margin: 1px 0 0; font-size: 13px; color: var(--text-tertiary); }
-.py-actions { display: flex; gap: 8px; }
+.py-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .py-actions .ps-btn { height: 42px; border-radius: 12px; }
 .py-kpis { grid-column: 1 / -1; display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 8px; }
 .py-kpi { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 10px; border-radius: 13px; background: var(--surface, #fff); border: 1px solid var(--py-line); min-width: 0; }

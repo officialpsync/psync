@@ -7,6 +7,9 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient } from "@supabase/supabase-js";
 
+import { marketingImageError } from "@/lib/marketingImages";
+import { resolvePermissions } from "@/lib/permissions";
+
 const r2 = new S3Client({
   region: "auto",
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -26,7 +29,7 @@ const ALLOWED: Record<string, { ext: string; maxMb: number }> = {
   "video/quicktime": { ext: "mov", maxMb: 100 },
 };
 
-const FOLDERS = new Set(["exercises", "support", "tickets", "logos", "members"]);
+const FOLDERS = new Set(["exercises", "support", "tickets", "logos", "members", "products", "programs"]);
 
 export async function POST(req: NextRequest) {
   // 1. Who is asking?
@@ -41,11 +44,17 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser(token);
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const { data: role } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
+  const { data: role } = await supabase.from("user_roles").select("org_id, role, staff_role, permissions").eq("user_id", user.id).single();
   if (!role?.org_id) return NextResponse.json({ error: "No gym found for this account" }, { status: 403 });
 
   // 2. What are they uploading?
   const { contentType, size, folder } = (await req.json()) as { contentType: string; size: number; folder: string };
+  if (folder === "products" || folder === "programs") {
+    if (!resolvePermissions(role).permissions.leads) return NextResponse.json({ error: "Marketing access required" }, { status: 403 });
+    const error = marketingImageError(contentType, size);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+    if (!process.env.R2_PUBLIC_URL) return NextResponse.json({ error: "Catalog image public URL is not configured" }, { status: 503 });
+  }
   const rule = ALLOWED[contentType];
   if (!rule) return NextResponse.json({ error: "Only JPG, PNG, WebP, GIF, MP4, WebM or MOV files are allowed" }, { status: 400 });
   if (!FOLDERS.has(folder)) return NextResponse.json({ error: "Invalid upload folder" }, { status: 400 });

@@ -7,6 +7,8 @@ import {
   Search, Filter, SlidersHorizontal, User, Smartphone, ShieldCheck,
   CheckCheck, ArrowUpRight, Plus, X, Sparkles, Receipt, Bell
 } from "lucide-react";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -150,9 +152,12 @@ export default function WhatsAppNotificationsPage() {
     }
   };
 
+  const { bounds } = useReportRange();
+  const ranged = useMemo(() => logs.filter(item => withinRange(item.created_at, bounds)), [logs, bounds]);
+
   // Filtered logs
   const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
+    return ranged.filter((log) => {
       const matchesSearch =
         searchQuery === "" ||
         log.recipient_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -161,7 +166,7 @@ export default function WhatsAppNotificationsPage() {
       const matchesStatus = statusFilter === "all" || log.status === statusFilter;
       return matchesSearch && matchesStatus;
     });
-  }, [logs, searchQuery, statusFilter]);
+  }, [ranged, searchQuery, statusFilter]);
 
   // Contacts reachable count
   const reachableCount = useMemo(() => {
@@ -279,7 +284,8 @@ export default function WhatsAppNotificationsPage() {
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangeFilter />
           <button
             onClick={() => setIsComposerOpen(true)}
             style={{
@@ -328,7 +334,7 @@ export default function WhatsAppNotificationsPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 50, height: 32 }} /> : logs.length}
+            {loading ? <Skeleton style={{ width: 50, height: 32 }} /> : ranged.length}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Total logs recorded in system
@@ -358,10 +364,10 @@ export default function WhatsAppNotificationsPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {logs.length > 0 ? "100%" : "—"}
+            {ranged.length > 0 ? "100%" : "—"}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
-            {logs.length > 0 ? "Direct API & log sync" : "No dispatches yet"}
+            {ranged.length > 0 ? "Direct API & log sync" : "No dispatches yet"}
           </div>
         </div>
       </div>
@@ -383,7 +389,7 @@ export default function WhatsAppNotificationsPage() {
             cursor: "pointer",
           }}
         >
-          Message History & Logs ({logs.length})
+          Message History & Logs ({ranged.length})
         </button>
         <button
           onClick={() => setActiveTab("triggers")}
@@ -540,7 +546,7 @@ export default function WhatsAppNotificationsPage() {
                         {log.message}
                       </td>
                       <td style={{ padding: "14px 18px", color: "var(--text-tertiary)", fontSize: 12 }}>
-                        {new Date(log.created_at).toLocaleString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {new Date(log.created_at).toLocaleString("en-IN", { timeZone: "UTC", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                       </td>
                       <td style={{ padding: "14px 18px" }}>
                         <span style={{

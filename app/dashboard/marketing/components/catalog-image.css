@@ -1,0 +1,8 @@
+.catalog-image-field { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.catalog-image-field label { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.catalog-image-field small { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.catalog-image-field input { max-width: 100%; font-size: 13px; }
+.catalog-image-field input::file-selector-button { padding: 6px 12px; margin-right: 8px; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.catalog-image-field [role="alert"] { color: var(--red); font-size: 13px; }
+.catalog-image-preview { max-width: 100%; height: 88px; object-fit: contain; border-radius: 8px; }
+.catalog-card-image { display: block; width: 100%; height: 140px; object-fit: contain; background: var(--surface-2); border-radius: 10px; }

@@ -13,8 +13,9 @@ import {
   LayoutGrid, Users, UserCheck, CalendarDays, Dumbbell, Salad,
   Wallet, Ticket, BarChart2, Settings, LogOut, Menu, ChevronRight, ChevronDown,
   ChefHat, UserPlus, UsersRound, ClipboardList, PanelLeftClose, PanelLeftOpen, Library, Carrot,
+  Pin, PinOff,
   Pencil, Sun, Moon, Crown, RefreshCw, Home, SlidersHorizontal, CalendarClock, ShoppingBag, Sparkles,
-  MessageSquare, Bell, Activity, MessageSquareHeart, LifeBuoy,
+  MessageSquare, Bell, Activity, MessageSquareHeart, LifeBuoy, MessagesSquare, Megaphone, Shield,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase";
@@ -40,12 +41,13 @@ const supabase = createClient();
    ────────────────────────────────────────────────────────────────────────── */
 
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; permKey?: string };
-type NavGroup = { key: string; label: string; icon: LucideIcon; children: NavItem[] };
+type NavGroup = { key: string; label: string; children: NavItem[] };
 type NavEntry = NavItem | NavGroup;
 
 const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
 
 const OVERVIEW: NavItem   = { href: "/dashboard", label: "Overview", icon: LayoutGrid, exact: true };
+const CHAT: NavItem       = { href: "/dashboard/chat", label: "Chat", icon: MessagesSquare, permKey: "members" };
 const MEMBERS: NavItem    = { href: "/dashboard/members", label: "Members", icon: Users, permKey: "members" };
 const ATTENDANCE: NavItem = { href: "/dashboard/attendance", label: "Members attendance", icon: UserCheck, permKey: "attendance" };
 const PENDING_BALANCE: NavItem = { href: "/dashboard/renewals", label: "Pending balance", icon: RefreshCw, permKey: "members" };
@@ -105,17 +107,21 @@ const FEEDBACK: NavItem = { href: "/dashboard/feedback", label: "Feedback", icon
 // Enquiry & Support
 const ENQUIRY: NavItem = { href: "/dashboard/enquiry", label: "Support desk", icon: LifeBuoy };
 
-const BILLING: NavGroup   = { key: "billing", label: "Billing", icon: Wallet, children: [PAYMENTS, PLANS] };
+const BILLING: NavGroup   = { key: "billing", label: "Billing", children: [PAYMENTS, PLANS] };
 
-const SECTIONS_DEF: { title: string; entries: NavEntry[] }[] = [
-  { title: "Membership", entries: [MEMBERS, ATTENDANCE, PENDING_BALANCE, PLANS, MEMBER_REPORTS_SETTINGS] },
-  { title: "Marketing",  entries: [LEADS, LEADS_FOLLOW_UPS, PROGRAMS, PRODUCT_LISTING, MARKETING_REPORTS_SETTINGS] },
-  { title: "Nutrition",  entries: [DIET, RECIPES, INGREDIENTS, TEMPLATES, NUTRITION_REPORTS_SETTINGS] },
-  { title: "Workouts",   entries: [EXERCISE_PLANS, EXERCISES, EXERCISE_TEMPLATES, WORKOUTS_REPORTS_SETTINGS] },
-  { title: "Coaching",   entries: [CLASSES_CALENDAR, ACTIVE_BOOKINGS, COACHING_REPORTS_SETTINGS] },
-  { title: "Staff",      entries: [STAFF, STAFF_ATTENDANCE, STAFF_PAYROLL, STAFF_REPORTS_SETTINGS] },
-  { title: "Finance",    entries: [BILLING, REPORTS, FINANCE_REPORTS_SETTINGS] },
-  { title: "Notifications", entries: [WA_NOTIFICATIONS, APP_NOTIFICATIONS, NOTIFICATIONS_ACTIVITY, NOTIFICATIONS_REPORTS_SETTINGS] },
+type NavSection = { title: string; icon: LucideIcon; entries: NavEntry[] };
+
+const ADMIN = { title: "Admin", icon: Shield, entries: [MEMBERSHIP, SETTINGS] } satisfies NavSection;
+
+const SECTIONS_DEF: NavSection[] = [
+  { title: "Membership", icon: Users, entries: [MEMBERS, ATTENDANCE, PENDING_BALANCE, PLANS, MEMBER_REPORTS_SETTINGS] },
+  { title: "Marketing", icon: Megaphone, entries: [LEADS, LEADS_FOLLOW_UPS, PROGRAMS, PRODUCT_LISTING, MARKETING_REPORTS_SETTINGS] },
+  { title: "Nutrition", icon: Salad, entries: [DIET, RECIPES, INGREDIENTS, TEMPLATES, NUTRITION_REPORTS_SETTINGS] },
+  { title: "Workouts", icon: Dumbbell, entries: [EXERCISE_PLANS, EXERCISES, EXERCISE_TEMPLATES, WORKOUTS_REPORTS_SETTINGS] },
+  { title: "Coaching", icon: CalendarDays, entries: [CLASSES_CALENDAR, ACTIVE_BOOKINGS, COACHING_REPORTS_SETTINGS] },
+  { title: "Staff", icon: UsersRound, entries: [STAFF, STAFF_ATTENDANCE, STAFF_PAYROLL, STAFF_REPORTS_SETTINGS] },
+  { title: "Finance", icon: Wallet, entries: [BILLING, REPORTS, FINANCE_REPORTS_SETTINGS] },
+  { title: "Notifications", icon: Bell, entries: [WA_NOTIFICATIONS, APP_NOTIFICATIONS, NOTIFICATIONS_ACTIVITY, NOTIFICATIONS_REPORTS_SETTINGS] },
 ];
 
 const TABS_DEF: { item: NavItem; label: string }[] = [
@@ -128,7 +134,7 @@ const TABS_DEF: { item: NavItem; label: string }[] = [
 const flatten = (entries: NavEntry[]): NavItem[] =>
   entries.flatMap((e) => (isGroup(e) ? e.children : [e]));
 
-const ALL_ITEMS: NavItem[] = [OVERVIEW, ...SECTIONS_DEF.flatMap((s) => flatten(s.entries)), FEEDBACK, MEMBERSHIP, STAFF, SETTINGS, ENQUIRY];
+const ALL_ITEMS: NavItem[] = [OVERVIEW, CHAT, ...SECTIONS_DEF.flatMap((s) => flatten(s.entries)), FEEDBACK, ...ADMIN.entries, ENQUIRY];
 
 /**
  * The most specific nav item wins. Without this, /dashboard/diet/recipes lit up
@@ -168,8 +174,8 @@ function sectionTitleFor(href: string | null): string | null {
       }
     }
   }
-  if (href === MEMBERSHIP.href || href === SETTINGS.href) {
-    return "Admin";
+  if (ADMIN.entries.some((item) => item.href === href)) {
+    return ADMIN.title;
   }
   return null;
 }
@@ -412,7 +418,7 @@ function useAutoSidebar() {
     },
   };
 
-  return { pinned, open, state, togglePin, handlers };
+  return { pinned, open, state, togglePin, handlers, openFlyout: () => setKbd(true) };
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -549,17 +555,7 @@ function AppNav() {
         return parsed;
       }
     } catch {}
-    return {
-      Membership: true,
-      Marketing: true,
-      Nutrition: true,
-      Workouts: true,
-      Coaching: true,
-      Staff: true,
-      Finance: true,
-      Notifications: true,
-      Admin: true,
-    };
+    return {};
   });
 
   // Always keep section containing active route open
@@ -569,9 +565,9 @@ function AppNav() {
     }
   }, [activeSection]);
 
-  const toggleSection = (title: string) => {
+  const toggleSection = (title: string, forceOpen = false) => {
     setOpenSections((prev) => {
-      const next = { ...prev, [title]: !prev[title] };
+      const next = { ...prev, [title]: forceOpen || !(prev[title] ?? true) };
       try {
         localStorage.setItem("psync.sidebar.sections.v1", JSON.stringify(next));
       } catch {}
@@ -612,6 +608,11 @@ function AppNav() {
     .map((s) => ({ ...s, entries: visibleEntries(s.entries, allowed) }))
     .filter((s) => s.entries.length > 0);
 
+  const adminSection = {
+    ...ADMIN,
+    entries: ADMIN.entries.filter((item) => item === MEMBERSHIP ? showMembership : showSettings),
+  };
+
   const tabs = TABS_DEF.filter(({ item }) => allowed(item));
 
   const accountInitial = (ws?.email ?? "").trim().charAt(0).toUpperCase() || "U";
@@ -628,9 +629,11 @@ function AppNav() {
           href={item.href}
           className={sub ? "db-sb-item db-sb-item--sub" : "db-sb-item"}
           aria-current={active ? "page" : undefined}
+          aria-label={sb.open ? undefined : item.label}
+          title={sb.open ? undefined : item.label}
         >
-          {!sub && <Icon size={18} strokeWidth={active ? 2.2 : 1.9} aria-hidden />}
-          <span className="db-sb-text db-sb-truncate db-sb-fade">{item.label}</span>
+          <Icon size={18} strokeWidth={active ? 2.2 : 1.9} aria-hidden />
+          {sb.open && <span className="db-sb-text db-sb-truncate">{item.label}</span>}
         </Link>
       </li>
     );
@@ -638,7 +641,6 @@ function AppNav() {
 
   const navEntry = (entry: NavEntry) => {
     if (!isGroup(entry)) return navLink(entry);
-    const Icon = entry.icon;
     const open = !!openGroups[entry.key];
     const hasActive = entry.children.some((c) => c.href === activeHref);
     const panelId = `db-sb-sub-${entry.key}`;
@@ -652,14 +654,47 @@ function AppNav() {
           data-has-active={hasActive}
           onClick={() => toggleGroup(entry.key)}
         >
-          <Icon size={18} strokeWidth={hasActive ? 2.2 : 1.9} aria-hidden />
           <span className="db-sb-text db-sb-truncate db-sb-fade">{entry.label}</span>
           <span className="db-sb-caretwrap db-sb-fade"><ChevronDown size={15} className="db-sb-caret" aria-hidden /></span>
         </button>
-        <div id={panelId} className="db-sb-sub" data-open={open}>
+        <div id={panelId} className="db-sb-sub" data-open={open} inert={!open}>
           <ul className="db-sb-sublist">{entry.children.map((c) => navLink(c, true))}</ul>
         </div>
       </li>
+    );
+  };
+
+  const navSection = (section: NavSection) => {
+    const expanded = sb.open && (openSections[section.title] ?? true);
+    const panelId = `db-sb-sec-${section.title.toLowerCase()}`;
+    const Icon = section.icon;
+    const current = section.title === activeSection
+      ? flatten(section.entries).find((item) => item.href === activeHref)
+      : undefined;
+    const label = current ? `${section.title} (${current.label})` : section.title;
+    return (
+      <div className="db-sb-group" key={section.title}>
+        <button
+          type="button"
+          className="db-sb-label db-sb-label-btn"
+          aria-label={expanded ? undefined : label}
+          title={sb.open ? undefined : label}
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          data-has-active={!!current}
+          onClick={() => {
+            if (!sb.open) sb.openFlyout();
+            toggleSection(section.title, !sb.open);
+          }}
+        >
+          {sb.open ? section.title : <Icon size={18} strokeWidth={current ? 2.2 : 1.9} aria-hidden />}
+        </button>
+        <div id={panelId} className="db-sb-section-body" data-open={expanded} inert={!expanded}>
+          <div className="db-sb-section-inner">
+            {sb.open && <ul className="db-sb-list">{section.entries.map(navEntry)}</ul>}
+          </div>
+        </div>
+      </div>
     );
   };
 
@@ -669,7 +704,7 @@ function AppNav() {
     const Icon = item.icon;
     return (
       <li key={item.href}>
-        <Link href={item.href} className="db-sb-row" onClick={() => setMoreOpen(false)}>
+        <Link href={item.href} className="db-sb-row" aria-current={item.href === activeHref ? "page" : undefined} onClick={() => setMoreOpen(false)}>
           <Icon size={20} className="db-sb-row-icon" aria-hidden />
           <span>{item.label}</span>
           <ChevronRight size={16} className="db-sb-row-chev" aria-hidden />
@@ -678,7 +713,26 @@ function AppNav() {
     );
   };
 
-  const PinIcon = sb.pinned ? PanelLeftClose : PanelLeftOpen;
+  const sheetSection = (section: NavSection) => {
+    const isOpen = openSections[section.title] ?? true;
+    return (
+      <div key={section.title} style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          className="db-sb-group-title"
+          aria-expanded={isOpen}
+          onClick={() => toggleSection(section.title)}
+        >
+          {section.title}
+        </button>
+        {isOpen && (
+          <ul className="db-sb-group-list">{flatten(section.entries).map(sheetRow)}</ul>
+        )}
+      </div>
+    );
+  };
+
+  const PinIcon = sb.pinned ? PinOff : Pin;
 
   return (
     <>
@@ -725,61 +779,13 @@ function AppNav() {
 
           <nav className="db-sb-nav">
             <div className="db-sb-group">
-              <ul className="db-sb-list">{navLink(OVERVIEW)}</ul>
+              <ul className="db-sb-list">{navLink(OVERVIEW)}{navLink(CHAT)}</ul>
             </div>
-            {sections.map((section) => {
-              const isOpen = openSections[section.title] ?? true;
-              const secId = `db-sb-sec-${section.title.toLowerCase().replace(/\s+/g, "-")}`;
-              return (
-                <div key={section.title} className="db-sb-group">
-                  <button
-                    type="button"
-                    className="db-sb-label db-sb-label-btn"
-                    aria-expanded={isOpen}
-                    aria-controls={secId}
-                    onClick={() => toggleSection(section.title)}
-                  >
-                    <span className="db-sb-fade">{section.title}</span>
-                    <ChevronDown size={13} className="db-sb-label-caret db-sb-fade" aria-hidden />
-                  </button>
-                  <div id={secId} className="db-sb-section-body" data-open={isOpen}>
-                    <div className="db-sb-section-inner">
-                      <ul className="db-sb-list">{section.entries.map(navEntry)}</ul>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {sections.map(navSection)}
             <div className="db-sb-group">
               <ul className="db-sb-list">{navLink(FEEDBACK)}</ul>
             </div>
-            {(showMembership || showSettings) && (
-              (() => {
-                const isAdminOpen = openSections["Admin"] ?? true;
-                return (
-                  <div className="db-sb-group">
-                    <button
-                      type="button"
-                      className="db-sb-label db-sb-label-btn"
-                      aria-expanded={isAdminOpen}
-                      aria-controls="db-sb-sec-admin"
-                      onClick={() => toggleSection("Admin")}
-                    >
-                      <span className="db-sb-fade">Admin</span>
-                      <ChevronDown size={13} className="db-sb-label-caret db-sb-fade" aria-hidden />
-                    </button>
-                    <div id="db-sb-sec-admin" className="db-sb-section-body" data-open={isAdminOpen}>
-                      <div className="db-sb-section-inner">
-                        <ul className="db-sb-list">
-                          {showMembership && navLink(MEMBERSHIP)}
-                          {showSettings && navLink(SETTINGS)}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()
-            )}
+            {adminSection.entries.length > 0 && navSection(adminSection)}
             <div className="db-sb-group">
               <ul className="db-sb-list">{navLink(ENQUIRY)}</ul>
             </div>
@@ -843,95 +849,12 @@ function AppNav() {
           {ws?.orgId && <button type="button" className="db-sb-row" onClick={handleMarkUploadClick}>
             <Pencil size={16} aria-hidden />Change gym logo
           </button>}
-          {sections.map((section) => {
-            const isOpen = openSections[section.title] ?? true;
-            return (
-              <div key={section.title} style={{ marginBottom: 12 }}>
-                <button
-                  type="button"
-                  className="db-sb-group-title"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                    border: "none",
-                    background: "transparent",
-                    padding: "6px 0",
-                    cursor: "pointer",
-                    font: "inherit",
-                    color: "inherit",
-                    textAlign: "left",
-                  }}
-                  aria-expanded={isOpen}
-                  onClick={() => toggleSection(section.title)}
-                >
-                  <span>{section.title}</span>
-                  <ChevronDown
-                    size={14}
-                    style={{
-                      transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)",
-                      transition: "transform 180ms ease",
-                      color: "var(--text-tertiary)",
-                    }}
-                    aria-hidden
-                  />
-                </button>
-                {isOpen && (
-                  <ul className="db-sb-group-list">{flatten(section.entries).map(sheetRow)}</ul>
-                )}
-              </div>
-            );
-          })}
+          {sections.map(sheetSection)}
           <div style={{ marginBottom: 12 }}>
             <ul className="db-sb-group-list">{sheetRow(FEEDBACK)}</ul>
           </div>
           <div>
-            {(showMembership || showSettings) && (
-              (() => {
-                const isAdminOpen = openSections["Admin"] ?? true;
-                return (
-                  <div style={{ marginBottom: 12 }}>
-                    <button
-                      type="button"
-                      className="db-sb-group-title"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        width: "100%",
-                        border: "none",
-                        background: "transparent",
-                        padding: "6px 0",
-                        cursor: "pointer",
-                        font: "inherit",
-                        color: "inherit",
-                        textAlign: "left",
-                      }}
-                      aria-expanded={isAdminOpen}
-                      onClick={() => toggleSection("Admin")}
-                    >
-                      <span>Admin</span>
-                      <ChevronDown
-                        size={14}
-                        style={{
-                          transform: isAdminOpen ? "rotate(0deg)" : "rotate(-90deg)",
-                          transition: "transform 180ms ease",
-                          color: "var(--text-tertiary)",
-                        }}
-                        aria-hidden
-                      />
-                    </button>
-                    {isAdminOpen && (
-                      <ul className="db-sb-group-list">
-                        {showMembership && sheetRow(MEMBERSHIP)}
-                        {showSettings && sheetRow(SETTINGS)}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })()
-            )}
+            {adminSection.entries.length > 0 && sheetSection(adminSection)}
             <ul className="db-sb-group-list" style={{ marginBottom: 12 }}>
               {sheetRow(ENQUIRY)}
             </ul>

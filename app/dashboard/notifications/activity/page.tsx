@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useRef, useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   Activity, UserCheck, IndianRupee, CalendarDays, ShieldCheck,
   UserPlus, Sparkles, RefreshCw, Search, Filter, Clock,
   CheckCircle2, ArrowRight, User, ExternalLink, Calendar
 } from "lucide-react";
+import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
+import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -38,7 +40,7 @@ function formatTimeAgo(dateStr: string): string {
   const day = Math.floor(hr / 24);
   if (day === 1) return "Yesterday";
   if (day < 7) return `${day}d ago`;
-  return d.toLocaleDateString("en-IN", {
+  return d.toLocaleDateString("en-IN", { timeZone: "UTC",
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -57,11 +59,12 @@ export default function ActivityFeedPage() {
   // Filters
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [timeFilter, setTimeFilter] = useState<"all" | "today" | "week">("all");
+  const { bounds } = useReportRange();
+  const request = useRef<AbortController | null>(null);
 
   // Metrics
   const [metrics, setMetrics] = useState({
-    todayCheckins: 0,
+    checkins: 0,
     totalPayments: 0,
     activeBookings: 0,
     totalMembers: 0,
@@ -69,65 +72,60 @@ export default function ActivityFeedPage() {
 
   async function loadFeed(isManual = false) {
     if (!roleData.org_id) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     if (isManual) setRefreshing(true);
     else setLoading(true);
 
     try {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-
       const [attRes, bkRes, payRes, memsRes, mshipsRes, onbRes] = await Promise.allSettled([
         // 1. Attendance logs
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("attendance_logs")
           .select("id, check_in_at, check_out_at, method, member_id, members(id, full_name, phone)")
           .eq("org_id", roleData.org_id)
-          .order("check_in_at", { ascending: false })
-          .limit(30),
+          .order("check_in_at", { ascending: false }), "check_in_at", bounds), controller.signal),
 
         // 2. Class bookings
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("class_bookings")
           .select("id, booked_for, status, created_at, member_id, members(id, full_name, phone), classes(name, start_time)")
           .eq("org_id", roleData.org_id)
-          .order("created_at", { ascending: false })
-          .limit(25),
+          .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
 
         // 3. Payments
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("payments")
           .select("id, paid_at, total_paise, method, notes, member_id, members(id, full_name, phone)")
           .eq("org_id", roleData.org_id)
-          .order("paid_at", { ascending: false })
-          .limit(25),
+          .order("paid_at", { ascending: false }), "paid_at", bounds), controller.signal),
 
         // 4. Members
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("members")
           .select("id, full_name, phone, created_at, status")
           .eq("org_id", roleData.org_id)
-          .order("created_at", { ascending: false })
-          .limit(20),
+          .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
 
         // 5. Memberships
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("memberships")
           .select("id, start_date, end_date, status, created_at, member_id, members(id, full_name, phone), membership_plans(name)")
           .eq("org_id", roleData.org_id)
-          .order("created_at", { ascending: false })
-          .limit(20),
+          .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
 
         // 6. Onboarding activities
-        supabase
+        reportRows(() => withDateBounds(supabase
           .from("member_onboarding_activities")
           .select("id, event_type, actor_name, actor_type, created_at, member_id")
           .eq("org_id", roleData.org_id)
-          .order("created_at", { ascending: false })
-          .limit(20),
+          .order("created_at", { ascending: false }), "created_at", bounds), controller.signal),
       ]);
 
+      if (controller.signal.aborted) return;
       const items: FeedItem[] = [];
-      let todayCheckinCount = 0;
+      let checkinCount = 0;
 
       // 1. Attendance
       if (attRes.status === "fulfilled" && attRes.value.data) {
@@ -136,9 +134,7 @@ export default function ActivityFeedPage() {
           const methodStr = a.method ? `${a.method.toUpperCase()} Pass` : "Check-in";
           const isCurrentlyIn = !a.check_out_at;
 
-          if (a.check_in_at && new Date(a.check_in_at) >= todayStart) {
-            todayCheckinCount++;
-          }
+          checkinCount++;
 
           items.push({
             id: `att-${a.id}`,
@@ -259,7 +255,7 @@ export default function ActivityFeedPage() {
       setActivities(items);
 
       setMetrics({
-        todayCheckins: todayCheckinCount,
+        checkins: checkinCount,
         totalPayments: payCount,
         activeBookings: activeBkCount,
         totalMembers: memTotal,
@@ -271,37 +267,23 @@ export default function ActivityFeedPage() {
     } catch (err) {
       console.error("Error loading activities feed:", err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }
 
   useEffect(() => {
     loadFeed();
-  }, [roleData.org_id]);
+    return () => request.current?.abort();
+  }, [roleData.org_id, bounds]);
 
   // Filtered Activities
   const filteredActivities = useMemo(() => {
-    const now = Date.now();
     return activities.filter((item) => {
       // Category filter
       if (filterCategory !== "all" && item.category !== filterCategory) return false;
-
-      // Time filter
-      if (timeFilter === "today") {
-        const itemDate = new Date(item.timestamp);
-        const today = new Date();
-        if (
-          itemDate.getDate() !== today.getDate() ||
-          itemDate.getMonth() !== today.getMonth() ||
-          itemDate.getFullYear() !== today.getFullYear()
-        ) {
-          return false;
-        }
-      } else if (timeFilter === "week") {
-        const itemTime = new Date(item.timestamp).getTime();
-        if (now - itemTime > 7 * 86400 * 1000) return false;
-      }
 
       // Search filter
       if (searchQuery.trim()) {
@@ -315,7 +297,7 @@ export default function ActivityFeedPage() {
 
       return true;
     });
-  }, [activities, filterCategory, timeFilter, searchQuery]);
+  }, [activities, filterCategory, searchQuery]);
 
   // Category styles
   const categoryConfig: Record<string, { icon: any; color: string; bg: string; border: string }> = {
@@ -349,6 +331,8 @@ export default function ActivityFeedPage() {
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangeFilter />
         <button
           onClick={() => loadFeed(true)}
           disabled={refreshing}
@@ -370,19 +354,20 @@ export default function ActivityFeedPage() {
           <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
           <span>{refreshing ? "Syncing..." : "Refresh Feed"}</span>
         </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 28 }}>
         <div style={{ backgroundColor: "var(--card-bg, #ffffff)", border: "1px solid var(--border-color, #e5e7eb)", borderRadius: 14, padding: "18px 20px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)" }}>Check-ins Today</span>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)" }}>Check-ins</span>
             <div style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: "rgba(16, 185, 129, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#10b981" }}>
               <UserCheck size={16} />
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : metrics.todayCheckins}
+            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : metrics.checkins}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Recorded via member check-in log
@@ -487,27 +472,7 @@ export default function ActivityFeedPage() {
             ))}
           </div>
 
-          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-            {(["all", "today", "week"] as const).map((tf) => (
-              <button
-                key={tf}
-                onClick={() => setTimeFilter(tf)}
-                style={{
-                  padding: "5px 10px",
-                  borderRadius: 6,
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  textTransform: "capitalize",
-                  border: timeFilter === tf ? "1px solid var(--accent-color, #3b82f6)" : "1px solid transparent",
-                  backgroundColor: timeFilter === tf ? "var(--bg-secondary, #f3f4f6)" : "transparent",
-                  color: timeFilter === tf ? "var(--text-primary)" : "var(--text-tertiary)",
-                  cursor: "pointer",
-                }}
-              >
-                {tf === "week" ? "Last 7 Days" : tf}
-              </button>
-            ))}
-          </div>
+
         </div>
 
         {/* Feed List */}

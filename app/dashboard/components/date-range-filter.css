@@ -1,0 +1,126 @@
+.report-range-trigger {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.report-range-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-range-trigger > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.report-range-trigger[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.report-range-panel {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 13rem;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-mid);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font: inherit;
+  text-align: start;
+}
+
+.report-range-panel[data-open="false"] {
+  visibility: hidden;
+}
+
+.report-range-panel[data-editing="true"] {
+  width: 17rem;
+  padding: 16px;
+}
+
+.report-range-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.report-range-option:hover {
+  background: var(--surface-2);
+}
+
+.report-range-option[aria-pressed="true"] {
+  background: var(--accent-dim);
+  font-weight: 600;
+}
+
+.report-range-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.report-range-panel form, .report-range-panel label {
+  display: grid;
+  min-width: 0;
+}
+
+.report-range-panel form {
+  gap: 14px;
+  margin: 0;
+}
+
+.report-range-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.report-range-heading span, .report-range-panel label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.report-range-panel label {
+  gap: 5px;
+}
+
+.report-range-panel input[type="date"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  color-scheme: inherit;
+}
+
+.report-range-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--separator);
+}
+
+@media (pointer: coarse) {
+  .report-range-option, .report-range-panel input[type="date"] { min-height: 44px; }
+}

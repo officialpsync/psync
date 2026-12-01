@@ -1,0 +1,716 @@
+"use client";
+
+// app/dashboard/chat/page.tsx
+// WhatsApp-style in-gym messaging for staff.
+// Left: every member of the gym. Right: 1:1 thread with the selected member.
+// Realtime (WebSocket) via Supabase Realtime: live messages, typing indicators,
+// online presence and read receipts. No custom server needed.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Search, Send, Check, CheckCheck, MessageSquare, X, Paperclip,
+  Smile, MoreVertical, Loader2, ArrowLeft,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase";
+import { useRole } from "../components/useRole";
+import { Avatar, useToast } from "../components/ui";
+
+const supabase = createClient();
+
+type MemberRow = {
+  id: string;
+  full_name: string | null;
+  phone: string | null;
+  status: string | null;
+};
+
+type Conversation = {
+  id: string;
+  org_id: string;
+  member_id: string;
+  last_message: string | null;
+  last_message_at: string | null;
+  last_sender_type: "member" | "staff" | null;
+  member_unread_count: number;
+  staff_unread_count: number;
+};
+
+type ChatMessage = {
+  id: string;
+  conversation_id: string;
+  sender_type: "member" | "staff";
+  sender_id: string;
+  sender_name: string | null;
+  body: string | null;
+  attachment_url: string | null;
+  attachment_type: string | null;
+  created_at: string;
+  read_at: string | null;
+  pending?: boolean;
+};
+
+function fmtTime(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function fmtDayDivider(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  const yest = new Date();
+  yest.setDate(today.getDate() - 1);
+  const same = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (same(d, today)) return "Today";
+  if (same(d, yest)) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
+
+function dayKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+export default function ChatPage() {
+  const role = useRole();
+  const { show } = useToast();
+  const orgId = role.org_id;
+  const userId = role.user_id;
+
+  const [staffName, setStaffName] = useState<string>("Staff");
+  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [conversations, setConversations] = useState<Record<string, Conversation>>({});
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [loadingMembers, setLoadingMembers] = useState(true);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [search, setSearch] = useState("");
+  const [typingName, setTypingName] = useState<string | null>(null);
+  const [online, setOnline] = useState<Record<string, boolean>>({});
+  const [showMobileThread, setShowMobileThread] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const selectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedRef.current = selectedMemberId;
+  }, [selectedMemberId]);
+
+  /* ---------- identity ---------- */
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || !alive) return;
+      const meta = user.user_metadata as Record<string, unknown> | undefined;
+      let name = [meta?.name, meta?.full_name, meta?.username].find(
+        (v): v is string => typeof v === "string" && !!v.trim(),
+      )?.trim();
+      if (!name) {
+        const { data: staff } = await supabase
+          .from("staff")
+          .select("name")
+          .eq("org_id", orgId)
+          .or(`user_id.eq.${user.id},email.eq.${user.email}`)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (staff?.name?.trim()) name = staff.name.trim();
+      }
+      if (!name) name = user.email?.split("@")[0] || "Staff";
+      if (alive) setStaffName(name);
+    })();
+    return () => { alive = false; };
+  }, [orgId]);
+
+  /* ---------- load members + conversations ---------- */
+  const loadMembers = useCallback(async () => {
+    if (!orgId) return;
+    setLoadingMembers(true);
+    const [mRes, cRes] = await Promise.all([
+      supabase
+        .from("members")
+        .select("id, full_name, phone, status")
+        .eq("org_id", orgId)
+        .order("full_name", { ascending: true }),
+      supabase
+        .from("chat_conversations")
+        .select("*")
+        .eq("org_id", orgId),
+    ]);
+    setMembers((mRes.data ?? []) as MemberRow[]);
+    const map: Record<string, Conversation> = {};
+    for (const c of (cRes.data ?? []) as Conversation[]) map[c.member_id] = c;
+    setConversations(map);
+    setLoadingMembers(false);
+  }, [orgId]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- kick off async member load
+  useEffect(() => { loadMembers(); }, [loadMembers]);
+
+  /* ---------- realtime: conversations list ---------- */
+  useEffect(() => {
+    if (!orgId) return;
+    const ch = supabase
+      .channel(`chat-conv-list-${orgId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "chat_conversations", filter: `org_id=eq.${orgId}` },
+        (payload) => {
+          const c = (payload.new ?? payload.old) as Conversation;
+          if (!c?.member_id) return;
+          setConversations((prev) => {
+            const next = { ...prev };
+            if (payload.eventType === "DELETE") delete next[c.member_id];
+            else next[c.member_id] = c as Conversation;
+            return next;
+          });
+        },
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [orgId]);
+
+  /* ---------- load thread ---------- */
+  const loadThread = useCallback(async (conversationId: string) => {
+    setLoadingThread(true);
+    const { data } = await supabase
+      .from("chat_messages")
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: true })
+      .limit(500);
+    setMessages((data ?? []) as ChatMessage[]);
+    setLoadingThread(false);
+    requestAnimationFrame(() => {
+      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
+  }, []);
+
+  /* ---------- mark staff-side read ---------- */
+  const markRead = useCallback(async (conversationId: string) => {
+    const { error } = await supabase
+      .from("chat_messages")
+      .update({ read_at: new Date().toISOString() })
+      .eq("conversation_id", conversationId)
+      .eq("sender_type", "member")
+      .is("read_at", null);
+    if (!error) {
+      setConversations((prev) => {
+        const entry = Object.values(prev).find((c) => c.id === conversationId);
+        if (!entry) return prev;
+        return { ...prev, [entry.member_id]: { ...entry, staff_unread_count: 0 } };
+      });
+    }
+  }, []);
+
+  /* ---------- ensure conversation exists ---------- */
+  const ensureConversation = useCallback(async (memberId: string): Promise<string | null> => {
+    const existing = conversations[memberId];
+    if (existing?.id) return existing.id;
+    const { data, error } = await supabase
+      .from("chat_conversations")
+      .insert({ org_id: orgId, member_id: memberId })
+      .select()
+      .single();
+    if (error) {
+      // Lost a race — fetch the winner.
+      const { data: again } = await supabase
+        .from("chat_conversations")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("member_id", memberId)
+        .maybeSingle();
+      return again?.id ?? null;
+    }
+    return (data as Conversation)?.id ?? null;
+  }, [conversations, orgId]);
+
+  /* ---------- thread realtime (messages + typing + presence) ---------- */
+  const activeConversationId = selectedMemberId ? conversations[selectedMemberId]?.id ?? null : null;
+  useEffect(() => {
+    const conversationId = activeConversationId;
+    if (!conversationId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset thread when selection clears
+      setMessages([]);
+      return;
+    }
+    loadThread(conversationId);
+    markRead(conversationId);
+
+    const ch = supabase.channel(`chat-thread-${conversationId}`, {
+      config: { presence: { key: userId || "staff" } },
+    });
+
+    ch.on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "chat_messages", filter: `conversation_id=eq.${conversationId}` },
+      (payload) => {
+        const m = payload.new as ChatMessage;
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        if (m.sender_type === "member") markRead(conversationId);
+        requestAnimationFrame(() => {
+          if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        });
+      },
+    );
+
+    ch.on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "chat_messages", filter: `conversation_id=eq.${conversationId}` },
+      (payload) => {
+        const m = payload.new as ChatMessage;
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
+      },
+    );
+
+    ch.on("broadcast", { event: "typing" }, ({ payload }) => {
+      const p = payload as { senderId?: string; name?: string };
+      if (!p?.senderId || p.senderId === userId) return;
+      if (p.name) {
+        setTypingName(p.name);
+        if (typingTimeout.current) clearTimeout(typingTimeout.current);
+        typingTimeout.current = setTimeout(() => setTypingName(null), 3000);
+      } else {
+        setTypingName(null);
+      }
+    });
+
+    ch.on("presence", { event: "sync" }, () => {
+      const state = ch.presenceState() as Record<string, Array<Record<string, unknown>>>;
+      const map: Record<string, boolean> = {};
+      for (const key of Object.keys(state)) {
+        for (const meta of state[key]) {
+          if (meta?.role === "member" && typeof meta?.id === "string") map[meta.id] = true;
+        }
+      }
+      setOnline(map);
+    });
+
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        ch.track({ role: "staff", id: userId, name: staffName });
+      }
+    });
+    channelRef.current = ch;
+
+    return () => {
+      channelRef.current = null;
+      supabase.removeChannel(ch);
+      setTypingName(null);
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
+    };
+    // staffName intentionally omitted: re-subscribing on name change is unnecessary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversationId, loadThread, markRead, userId]);
+
+  /* ---------- typing broadcast ---------- */
+  const sendTyping = useCallback(() => {
+    const ch = channelRef.current;
+    if (!ch) return;
+    ch.send({ type: "broadcast", event: "typing", payload: { senderId: userId, name: staffName } });
+    if (typingTimeout.current) clearTimeout(typingTimeout.current);
+    typingTimeout.current = setTimeout(() => {
+      channelRef.current?.send({ type: "broadcast", event: "typing", payload: { senderId: userId, name: "" } });
+    }, 2000);
+  }, [userId, staffName]);
+
+  /* ---------- send ---------- */
+  const doSend = useCallback(async (text: string, attachment?: { url: string; type: string }) => {
+    const memberId = selectedRef.current;
+    const body = text.trim();
+    if ((!body && !attachment) || !memberId || sending) return;
+    setSending(true);
+    setDraft("");
+    try {
+      const convId = await ensureConversation(memberId);
+      if (!convId) throw new Error("Could not start conversation");
+      const optimistic: ChatMessage = {
+        id: `tmp-${Date.now()}`,
+        conversation_id: convId,
+        sender_type: "staff",
+        sender_id: userId,
+        sender_name: staffName,
+        body: body || null,
+        attachment_url: attachment?.url ?? null,
+        attachment_type: attachment?.type ?? null,
+        created_at: new Date().toISOString(),
+        read_at: null,
+        pending: true,
+      };
+      setMessages((prev) => [...prev, optimistic]);
+      requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      });
+
+      const { data, error } = await supabase
+        .from("chat_messages")
+        .insert({
+          conversation_id: convId,
+          org_id: orgId,
+          sender_type: "staff",
+          sender_id: userId,
+          sender_name: staffName,
+          body: body || null,
+          attachment_url: attachment?.url ?? null,
+          attachment_type: attachment?.type ?? null,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      setMessages((prev) => {
+        const withoutTmp = prev.filter((m) => m.id !== optimistic.id);
+        if (withoutTmp.some((m) => m.id === (data as ChatMessage).id)) return withoutTmp;
+        return [...withoutTmp, data as ChatMessage];
+      });
+    } catch (e) {
+      setDraft((d) => d || text);
+      show(typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Failed to send");
+    } finally {
+      setSending(false);
+    }
+  }, [ensureConversation, orgId, userId, staffName, sending, show]);
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    doSend(draft);
+  };
+
+  /* ---------- derived ---------- */
+  const selectedMember = useMemo(
+    () => members.find((m) => m.id === selectedMemberId) ?? null,
+    [members, selectedMemberId],
+  );
+
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? members.filter(
+          (m) =>
+            (m.full_name ?? "").toLowerCase().includes(q) ||
+            (m.phone ?? "").toLowerCase().includes(q),
+        )
+      : members;
+    // Conversations with recent activity float to the top.
+    return [...list].sort((a, b) => {
+      const ca = conversations[a.id]?.last_message_at ?? "";
+      const cb = conversations[b.id]?.last_message_at ?? "";
+      if (ca && cb) return cb.localeCompare(ca);
+      if (ca) return -1;
+      if (cb) return 1;
+      return (a.full_name ?? "").localeCompare(b.full_name ?? "");
+    });
+  }, [members, search, conversations]);
+
+  const totalStaffUnread = useMemo(
+    () => Object.values(conversations).reduce((n, c) => n + (c.staff_unread_count || 0), 0),
+    [conversations],
+  );
+
+  const openMember = (m: MemberRow) => {
+    setSelectedMemberId(m.id);
+    setShowMobileThread(true);
+  };
+
+  const typingLabel = typingName;
+
+  if (role.loading) {
+    return (
+      <div style={{ padding: 24, color: "var(--text-tertiary)", display: "flex", gap: 10, alignItems: "center" }}>
+        <Loader2 size={18} className="ps-spin" /> Loading messages…
+      </div>
+    );
+  }
+
+  /* ---------- render ---------- */
+  return (
+    <div className="chat-page">
+      <style>{CHAT_CSS}</style>
+      <div className="chat-shell" data-mobile-thread={showMobileThread ? "true" : "false"}>
+        {/* ── Member list ── */}
+        <aside className="chat-list">
+          <header className="chat-list-head">
+            <div className="chat-title-row">
+              <h2>Messages</h2>
+              {totalStaffUnread > 0 && <span className="chat-unread-pill">{totalStaffUnread}</span>}
+            </div>
+            <div className="chat-search">
+              <Search size={15} aria-hidden />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search members"
+                aria-label="Search members"
+              />
+              {search && (
+                <button type="button" className="chat-search-clear" onClick={() => setSearch("")} aria-label="Clear search">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </header>
+
+          <div className="chat-list-body">
+            {loadingMembers ? (
+              <div className="chat-empty"><Loader2 size={20} className="ps-spin" /> Loading members…</div>
+            ) : filteredMembers.length === 0 ? (
+              <div className="chat-empty">
+                <MessageSquare size={22} />
+                <span>No members found</span>
+              </div>
+            ) : (
+              filteredMembers.map((m) => {
+                const conv = conversations[m.id];
+                const active = m.id === selectedMemberId;
+                const unread = conv?.staff_unread_count ?? 0;
+                return (
+                  <button
+                    type="button"
+                    key={m.id}
+                    className="chat-row"
+                    data-active={active ? "true" : "false"}
+                    onClick={() => openMember(m)}
+                  >
+                    <span className="chat-avatar-wrap">
+                      <Avatar name={m.full_name || m.phone || "Member"} size={42} />
+                      {online[m.id] && <span className="chat-online-dot" />}
+                    </span>
+                    <span className="chat-row-main">
+                      <span className="chat-row-top">
+                        <span className="chat-row-name">{m.full_name || m.phone || "Member"}</span>
+                        {conv?.last_message_at && (
+                          <span className="chat-row-time">{fmtTime(conv.last_message_at)}</span>
+                        )}
+                      </span>
+                      <span className="chat-row-bottom">
+                        <span className="chat-row-preview">
+                          {conv?.last_sender_type === "staff" && <CheckCheck size={13} className="chat-tick" />}
+                          {conv?.last_message ?? (m.phone ?? "Start a conversation")}
+                        </span>
+                        {unread > 0 && <span className="chat-badge">{unread > 99 ? "99+" : unread}</span>}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* ── Thread ── */}
+        <section className="chat-thread">
+          {!selectedMember ? (
+            <div className="chat-thread-empty">
+              <div className="chat-empty-illustration"><MessageSquare size={34} /></div>
+              <h3>Your conversations</h3>
+              <p>Select a member to start chatting. Messages sync instantly with the member app.</p>
+            </div>
+          ) : (
+            <>
+              <header className="chat-thread-head">
+                <button type="button" className="chat-back" onClick={() => setShowMobileThread(false)} aria-label="Back">
+                  <ArrowLeft size={20} />
+                </button>
+                <span className="chat-avatar-wrap">
+                  <Avatar name={selectedMember.full_name || selectedMember.phone || "Member"} size={40} />
+                  {online[selectedMember.id] && <span className="chat-online-dot" />}
+                </span>
+                <div className="chat-head-meta">
+                  <div className="chat-head-name">{selectedMember.full_name || selectedMember.phone || "Member"}</div>
+                  <div className="chat-head-status">
+                    {typingLabel ? (
+                      <span className="chat-typing-text">{typingLabel} is typing…</span>
+                    ) : online[selectedMember.id] ? (
+                      <span className="chat-online-text">Online</span>
+                    ) : (
+                      <span>{selectedMember.phone ?? "Member"}</span>
+                    )}
+                  </div>
+                </div>
+                <button type="button" className="chat-icon-btn" aria-label="Member options" title="Member options">
+                  <MoreVertical size={19} />
+                </button>
+              </header>
+
+              <div className="chat-messages" ref={scrollRef}>
+                {loadingThread ? (
+                  <div className="chat-empty"><Loader2 size={20} className="ps-spin" /> Loading…</div>
+                ) : messages.length === 0 ? (
+                  <div className="chat-thread-empty chat-thread-empty--sm">
+                    <p>No messages yet. Say hello to {selectedMember.full_name || "this member"}.</p>
+                  </div>
+                ) : (
+                  messages.map((m, i) => {
+                    const mine = m.sender_type === "staff";
+                    const showDay = i === 0 || dayKey(messages[i - 1].created_at) !== dayKey(m.created_at);
+                    return (
+                      <div key={m.id}>
+                        {showDay && <div className="chat-day-divider"><span>{fmtDayDivider(m.created_at)}</span></div>}
+                        <div className="chat-msg-row" data-mine={mine ? "true" : "false"}>
+                          <div className="chat-bubble" data-pending={m.pending ? "true" : "false"}>
+                            {m.attachment_url && (
+                              <div className="chat-attachment">
+                                {m.attachment_type?.startsWith("image") ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={m.attachment_url} alt="attachment" />
+                                ) : (
+                                  <a href={m.attachment_url} target="_blank" rel="noreferrer">
+                                    <Paperclip size={14} /> Attachment
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                            {m.body && <span className="chat-bubble-text">{m.body}</span>}
+                            <span className="chat-meta">
+                              <span>{fmtTime(m.created_at)}</span>
+                              {mine && !m.pending && (
+                                m.read_at
+                                  ? <CheckCheck size={14} className="chat-tick chat-tick--read" />
+                                  : <Check size={14} className="chat-tick" />
+                              )}
+                              {m.pending && <Loader2 size={12} className="ps-spin" />}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <form className="chat-composer" onSubmit={onSubmit}>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 8 * 1024 * 1024) { show("Image must be under 8MB"); return; }
+                    try {
+                      const { uploadToCloudflareR2 } = await import("@/lib/r2-client");
+                      const url = await uploadToCloudflareR2(file, "support");
+                      doSend("", { url, type: file.type || "image" });
+                    } catch {
+                      show("Upload failed");
+                    }
+                  }}
+                />
+                <button type="button" className="chat-icon-btn" onClick={() => fileRef.current?.click()} aria-label="Attach image" title="Attach image">
+                  <Paperclip size={20} />
+                </button>
+                <div className="chat-input-wrap">
+                  <input
+                    className="chat-input"
+                    value={draft}
+                    onChange={(e) => { setDraft(e.target.value); sendTyping(); }}
+                    placeholder="Type a message"
+                    aria-label="Message"
+                  />
+                  <button type="button" className="chat-icon-btn chat-emoji" aria-label="Emoji" title="Emoji" onClick={() => setDraft((d) => d + "😊")}>
+                    <Smile size={20} />
+                  </button>
+                </div>
+                <button type="submit" className="chat-send" disabled={sending || (!draft.trim())} aria-label="Send">
+                  {sending ? <Loader2 size={18} className="ps-spin" /> : <Send size={18} />}
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+const CHAT_CSS = `
+.chat-page {
+  flex: 1; min-width: 0; width: 100%; min-height: 0;
+  display: flex; flex-direction: column;
+  padding: 14px 18px 18px; box-sizing: border-box;
+}
+.chat-shell {
+  flex: 1; min-height: 0;
+  display:grid; grid-template-columns: 340px 1fr; gap:0;
+  border:1px solid var(--border, rgba(0,0,0,.08));
+  border-radius:16px; overflow:hidden; background:var(--surface, #fff);
+}
+.chat-list { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border, rgba(0,0,0,.08)); background:var(--surface,#fff); }
+.chat-list-head { padding:14px 14px 10px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); }
+.chat-title-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.chat-title-row h2 { margin:0; font-size:16px; font-weight:700; color:var(--text-primary,#111); }
+.chat-unread-pill { background:var(--accent,#FA114F); color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; }
+.chat-search { display:flex; align-items:center; gap:8px; background:var(--surface-subtle, rgba(0,0,0,.04)); border-radius:10px; padding:0 10px; height:38px; color:var(--text-tertiary,#888); }
+.chat-search input { flex:1; border:none; background:transparent; outline:none; font-size:14px; color:var(--text-primary,#111); }
+.chat-search-clear { border:none; background:transparent; color:inherit; display:flex; cursor:pointer; padding:2px; }
+.chat-list-body { flex:1; overflow-y:auto; min-height:0; }
+.chat-empty { padding:28px 16px; display:flex; flex-direction:column; align-items:center; gap:8px; color:var(--text-tertiary,#888); font-size:13px; text-align:center; }
+.chat-row { display:flex; gap:11px; width:100%; text-align:left; padding:11px 14px; border:none; background:transparent; cursor:pointer; align-items:center; }
+.chat-row:hover { background:var(--surface-subtle, rgba(0,0,0,.03)); }
+.chat-row[data-active="true"] { background:var(--accent-dim, rgba(250,17,79,.08)); }
+.chat-avatar-wrap { position:relative; flex:0 0 auto; display:inline-flex; }
+.chat-online-dot { position:absolute; right:-1px; bottom:-1px; width:12px; height:12px; border-radius:50%; background:var(--green,#30D158); border:2px solid var(--surface,#fff); }
+.chat-row-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.chat-row-top { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+.chat-row-name { font-weight:600; font-size:14px; color:var(--text-primary,#111); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-row-time { font-size:11px; color:var(--text-tertiary,#999); flex:0 0 auto; }
+.chat-row-bottom { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+.chat-row-preview { font-size:12.5px; color:var(--text-tertiary,#888); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:3px; }
+.chat-tick { color:var(--text-tertiary,#9aa); flex:0 0 auto; }
+.chat-tick--read { color:var(--blue,#0A84FF); }
+.chat-badge { background:var(--accent,#FA114F); color:#fff; font-size:11px; font-weight:700; min-width:18px; height:18px; padding:0 5px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; }
+.chat-thread { display:flex; flex-direction:column; min-height:0; background:var(--surface-subtle, rgba(0,0,0,.02)); }
+.chat-thread-head { display:flex; align-items:center; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-back { display:none; border:none; background:transparent; color:inherit; cursor:pointer; padding:4px; }
+.chat-head-meta { flex:1; min-width:0; display:flex; flex-direction:column; }
+.chat-head-name { font-weight:700; font-size:15px; color:var(--text-primary,#111); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-head-status { font-size:12px; color:var(--text-tertiary,#888); }
+.chat-online-text { color:var(--green,#30D158); font-weight:600; }
+.chat-typing-text { color:var(--accent,#FA114F); font-style:italic; }
+.chat-icon-btn { border:none; background:transparent; color:var(--text-secondary,#666); cursor:pointer; padding:7px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; }
+.chat-icon-btn:hover { background:var(--surface-subtle, rgba(0,0,0,.05)); }
+.chat-messages { flex:1; overflow-y:auto; min-height:0; padding:18px 22px; display:flex; flex-direction:column; }
+.chat-thread-empty { margin:auto; text-align:center; color:var(--text-tertiary,#888); max-width:340px; }
+.chat-thread-empty--sm { margin:auto; }
+.chat-empty-illustration { width:70px; height:70px; border-radius:22px; background:var(--accent-dim, rgba(250,17,79,.1)); color:var(--accent,#FA114F); display:flex; align-items:center; justify-content:center; margin:0 auto 16px; }
+.chat-thread-empty h3 { margin:0 0 6px; color:var(--text-primary,#111); font-size:17px; }
+.chat-thread-empty p { margin:0; font-size:13.5px; line-height:1.5; }
+.chat-day-divider { display:flex; justify-content:center; margin:14px 0; }
+.chat-day-divider span { font-size:11px; font-weight:600; color:var(--text-tertiary,#888); background:var(--surface,#fff); border:1px solid var(--border, rgba(0,0,0,.06)); padding:3px 10px; border-radius:999px; }
+.chat-msg-row { display:flex; margin:3px 0; }
+.chat-msg-row[data-mine="true"] { justify-content:flex-end; }
+.chat-bubble { max-width:min(72%,520px); padding:8px 11px 6px; border-radius:14px; background:var(--surface,#fff); border:1px solid var(--border, rgba(0,0,0,.06)); display:flex; flex-direction:column; gap:3px; }
+.chat-msg-row[data-mine="true"] .chat-bubble { background:var(--accent-dim, rgba(250,17,79,.12)); border-color:transparent; }
+.chat-bubble[data-pending="true"] { opacity:.7; }
+.chat-bubble-text { font-size:14px; line-height:1.42; color:var(--text-primary,#111); white-space:pre-wrap; word-break:break-word; }
+.chat-meta { align-self:flex-end; display:flex; align-items:center; gap:4px; font-size:10.5px; color:var(--text-tertiary,#99a); }
+.chat-attachment { margin-bottom:2px; }
+.chat-attachment img { max-width:100%; border-radius:10px; display:block; max-height:260px; object-fit:cover; }
+.chat-attachment a { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--blue,#0A84FF); text-decoration:none; }
+.chat-composer { display:flex; align-items:flex-end; gap:8px; padding:11px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-input-wrap { flex:1; display:flex; align-items:center; background:var(--surface-subtle, rgba(0,0,0,.04)); border-radius:12px; padding:0 6px 0 12px; }
+.chat-input { flex:1; border:none; background:transparent; outline:none; height:42px; font-size:14.5px; color:var(--text-primary,#111); }
+.chat-emoji { padding:6px; }
+.chat-send { width:42px; height:42px; border-radius:12px; border:none; background:var(--accent,#FA114F); color:#fff; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 auto; }
+.chat-send:disabled { opacity:.5; cursor:default; }
+.ps-spin { animation: ps-spin 1s linear infinite; }
+@keyframes ps-spin { to { transform: rotate(360deg); } }
+@media (max-width: 720px) {
+  .chat-shell { grid-template-columns: 1fr; }
+  .chat-list { border-right:none; }
+  .chat-thread { display:none; }
+  .chat-shell[data-mobile-thread="true"] .chat-list { display:none; }
+  .chat-shell[data-mobile-thread="true"] .chat-thread { display:flex; }
+  .chat-back { display:inline-flex; }
+}
+`;
