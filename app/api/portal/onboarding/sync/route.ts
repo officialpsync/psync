@@ -40,6 +40,18 @@ function normalizeJobActivity(act: string): string {
   return "desk";
 }
 
+// The members.primary_goal column has a CHECK constraint that only accepts a
+// canonical set (fat_loss, muscle_gain, weight_gain, maintenance). The mobile
+// form submits human-readable labels, so map them to the nearest allowed value.
+function normalizeGoal(goal: string): string {
+  const s = String(goal || "").toLowerCase();
+  if (s.includes("fat") || s.includes("lose") || s.includes("weight loss")) return "fat_loss";
+  if (s.includes("muscle") || s.includes("strength")) return "muscle_gain";
+  if (s.includes("weight gain") || s.includes("gain weight") || s.includes("bulk")) return "weight_gain";
+  if (s.includes("maintain") || s.includes("maintenance")) return "maintenance";
+  return "maintenance";
+}
+
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
@@ -128,7 +140,7 @@ export async function POST(req: NextRequest) {
     if (d.date_of_birth) memberUpdatePayload.date_of_birth = d.date_of_birth;
     if (heightCm) memberUpdatePayload.height_cm = heightCm;
     if (weightKg) memberUpdatePayload.weight_kg = weightKg;
-    if (d.primary_goal) memberUpdatePayload.primary_goal = d.primary_goal;
+    if (d.primary_goal) memberUpdatePayload.primary_goal = normalizeGoal(d.primary_goal);
     if (d.target_weight) memberUpdatePayload.target_weight_kg = Number(d.target_weight) || null;
     if (dietType) memberUpdatePayload.diet_type = dietType;
     if (jobActivity) memberUpdatePayload.job_activity = jobActivity;
@@ -153,7 +165,11 @@ export async function POST(req: NextRequest) {
         : [d.foods_disliked];
     }
 
-    if (d.current_medications) memberUpdatePayload.medications = d.current_medications;
+    if (d.current_medications) {
+      memberUpdatePayload.medications = Array.isArray(d.current_medications)
+        ? d.current_medications
+        : [d.current_medications];
+    }
     if (d.whatsapp_number) memberUpdatePayload.whatsapp_number = d.whatsapp_number;
     if (d.address) memberUpdatePayload.address = d.address;
     if (d.city) memberUpdatePayload.city = d.city;

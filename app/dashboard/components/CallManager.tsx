@@ -2,8 +2,8 @@
 
 // app/dashboard/components/CallManager.tsx
 // Global WebRTC Voice & Video Call provider + floating/fullscreen call UI for staff.
-// Mounted in RouteGuard so staff can receive incoming calls from members on any
-// dashboard page, and initiate calls directly from /dashboard/chat.
+// Mounted in RouteGuard so staff receive incoming call alerts on any dashboard page
+// and can initiate voice/video calls from /dashboard/chat.
 
 import React, {
   createContext,
@@ -86,29 +86,37 @@ function fmtDuration(seconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+function ensureAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 function createRingtonePlayer() {
-  let ctx: AudioContext | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const playBeep = () => {
     try {
-      const AudioCtx =
-        typeof window !== "undefined"
-          ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-          : undefined;
-      if (!AudioCtx) return;
-      if (!ctx) ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
       const now = ctx.currentTime;
       for (const offset of [0, 0.22]) {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(offset === 0 ? 440 : 523.25, now + offset);
+        osc.frequency.setValueAtTime(offset === 0 ? 480 : 587.33, now + offset);
         gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + offset + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -124,19 +132,40 @@ function createRingtonePlayer() {
     start() {
       playBeep();
       if (timer) clearInterval(timer);
-      timer = setInterval(playBeep, 2400);
+      timer = setInterval(playBeep, 2200);
     },
     stop() {
       if (timer) {
         clearInterval(timer);
         timer = null;
       }
-      if (ctx) {
-        ctx.close().catch(() => {});
-        ctx = null;
-      }
     },
   };
+}
+
+async function acquireStaffMedia(
+  callType: CallType
+): Promise<{ stream: MediaStream; videoFallback: boolean }> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Microphone/Camera access requires HTTPS or localhost.");
+  }
+
+  if (callType === "video") {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      return { stream, videoFallback: false };
+    } catch {
+      // Camera missing, busy, or denied — fall back to audio-only so video call still connects!
+      const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      return { stream: audioOnly, videoFallback: true };
+    }
+  }
+
+  const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  return { stream: audioStream, videoFallback: false };
 }
 
 async function sendCallSummaryLog(
@@ -172,8 +201,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [activeCall, setActiveCall] = useState<CallSessionInfo | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [remoteTrackSeq, setRemoteTrackSeq] = useState(0);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -181,13 +212,20 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const callRef = useRef<CallSessionInfo | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const localMediaPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const roomChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const orgChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const wakeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const inviteIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const acceptRetryRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const titleFlashRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const originalTitleRef = useRef<string | null>(null);
+  const desktopNotifRef = useRef<Notification | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const offerSentRef = useRef(false);
+  const offerReceivedRef = useRef(false);
   const connectedAtRef = useRef<number | null>(null);
   const ringtoneRef = useRef<ReturnType<typeof createRingtonePlayer> | null>(null);
 
@@ -203,11 +241,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     callRef.current = activeCall;
   }, [activeCall]);
 
+  // Unlock browser AudioContext on first user interaction so incoming ringtones play cleanly
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const unlock = () => {
+      ensureAudioContext();
+    };
+    window.addEventListener("pointerdown", unlock, { once: true, passive: true });
+    window.addEventListener("keydown", unlock, { once: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   useEffect(() => {
     if (localVideoRef.current && localStream) {
       localVideoRef.current.srcObject = localStream;
     }
-  }, [localStream, minimized, phase]);
+  }, [localStream, minimized, phase, cameraOff]);
 
   useEffect(() => {
     if (remoteVideoRef.current && remoteStream) {
@@ -217,18 +269,36 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       remoteAudioRef.current.srcObject = remoteStream;
       remoteAudioRef.current.play().catch(() => {});
     }
-  }, [remoteStream, minimized, phase]);
+  }, [remoteStream, remoteTrackSeq, minimized, phase]);
 
-  const stopRingtone = useCallback(() => {
+  const stopRingAlerts = useCallback(() => {
     ringtoneRef.current?.stop();
     ringtoneRef.current = null;
+    if (titleFlashRef.current) {
+      clearInterval(titleFlashRef.current);
+      titleFlashRef.current = null;
+    }
+    if (typeof document !== "undefined" && originalTitleRef.current !== null) {
+      document.title = originalTitleRef.current;
+      originalTitleRef.current = null;
+    }
+    if (desktopNotifRef.current) {
+      try {
+        desktopNotifRef.current.close();
+      } catch {}
+      desktopNotifRef.current = null;
+    }
   }, []);
 
   const cleanupCallResources = useCallback(() => {
-    stopRingtone();
+    stopRingAlerts();
     if (inviteIntervalRef.current) {
       clearInterval(inviteIntervalRef.current);
       inviteIntervalRef.current = null;
+    }
+    if (acceptRetryRef.current) {
+      clearInterval(acceptRetryRef.current);
+      acceptRetryRef.current = null;
     }
     if (ringTimeoutRef.current) {
       clearTimeout(ringTimeoutRef.current);
@@ -262,18 +332,28 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       } catch {}
       roomChannelRef.current = null;
     }
+    if (wakeChannelRef.current) {
+      try {
+        supabase.removeChannel(wakeChannelRef.current);
+      } catch {}
+      wakeChannelRef.current = null;
+    }
+    localMediaPromiseRef.current = null;
     pendingIceRef.current = [];
     offerSentRef.current = false;
+    offerReceivedRef.current = false;
     connectedAtRef.current = null;
     setLocalStream(null);
     setRemoteStream(null);
+    setRemoteTrackSeq(0);
     setMuted(false);
     setCameraOff(false);
+    setMediaNotice(null);
     setMinimized(false);
     setElapsedSec(0);
     setActiveCall(null);
     setPhase("idle");
-  }, [stopRingtone]);
+  }, [stopRingAlerts]);
 
   const startDurationTimer = useCallback(() => {
     if (connectedAtRef.current) return;
@@ -288,10 +368,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const createPeerConnection = useCallback(
-    (callId: string, stream: MediaStream, roomCh: ReturnType<typeof supabase.channel>) => {
+    (call: CallSessionInfo, stream: MediaStream, roomCh: ReturnType<typeof supabase.channel>) => {
       const pc = new RTCPeerConnection(ICE_SERVERS);
       for (const track of stream.getTracks()) {
         pc.addTrack(track, stream);
+      }
+
+      // Ensure video m-line exists even if staff has no webcam (audio-only fallback)
+      if (call.callType === "video" && stream.getVideoTracks().length === 0) {
+        try {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        } catch {}
       }
 
       const incomingStream = new MediaStream();
@@ -304,6 +391,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           incomingStream.addTrack(event.track);
           setRemoteStream(new MediaStream(incomingStream.getTracks()));
         }
+        setRemoteTrackSeq((n) => n + 1);
       };
 
       pc.onicecandidate = (event) => {
@@ -312,7 +400,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             type: "broadcast",
             event: "webrtc-ice",
             payload: {
-              callId,
+              callId: call.callId,
               senderId: userId,
               candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
             },
@@ -351,15 +439,23 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const resolveActiveMedia = useCallback(async (): Promise<MediaStream | null> => {
+    if (localStreamRef.current) return localStreamRef.current;
+    if (localMediaPromiseRef.current) return localMediaPromiseRef.current;
+    return null;
+  }, []);
+
   const joinCallRoom = useCallback(
-    (call: CallSessionInfo, stream: MediaStream | null, isCaller: boolean) => {
+    (call: CallSessionInfo, isCaller: boolean) => {
       if (roomChannelRef.current) {
         try {
           supabase.removeChannel(roomChannelRef.current);
         } catch {}
       }
 
-      const roomCh = supabase.channel(`chat-call-room-${call.callId}`);
+      const roomCh = supabase.channel(`chat-call-room-${call.callId}`, {
+        config: { broadcast: { self: false, ack: true } },
+      });
       roomChannelRef.current = roomCh;
 
       roomCh.on("broadcast", { event: "call-accepted" }, async ({ payload }) => {
@@ -368,7 +464,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (offerSentRef.current) return;
         offerSentRef.current = true;
 
-        stopRingtone();
+        stopRingAlerts();
         if (inviteIntervalRef.current) {
           clearInterval(inviteIntervalRef.current);
           inviteIntervalRef.current = null;
@@ -380,9 +476,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         setPhase("connecting");
 
         try {
-          const activeStream = localStreamRef.current || stream;
-          if (!activeStream) return;
-          const pc = pcRef.current || createPeerConnection(call.callId, activeStream, roomCh);
+          const activeStream = await resolveActiveMedia();
+          if (!activeStream || phaseRef.current === "idle") return;
+          const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
           const offer = await pc.createOffer({
             offerToReceiveAudio: true,
             offerToReceiveVideo: call.callType === "video",
@@ -402,10 +498,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       roomCh.on("broadcast", { event: "webrtc-offer" }, async ({ payload }) => {
         const p = payload as { callId?: string; senderId?: string; sdp?: RTCSessionDescriptionInit };
         if (p?.callId !== call.callId || p?.senderId === userId || !p?.sdp) return;
+        if (offerReceivedRef.current) return;
+        offerReceivedRef.current = true;
+        if (acceptRetryRef.current) {
+          clearInterval(acceptRetryRef.current);
+          acceptRetryRef.current = null;
+        }
+
         try {
-          const activeStream = localStreamRef.current || stream;
-          if (!activeStream) return;
-          const pc = pcRef.current || createPeerConnection(call.callId, activeStream, roomCh);
+          const activeStream = await resolveActiveMedia();
+          if (!activeStream || phaseRef.current === "idle") return;
+          const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
           await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
           await flushPendingIce(pc);
           const answer = await pc.createAnswer();
@@ -482,14 +585,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       return roomCh;
     },
-    [userId, stopRingtone, createPeerConnection, flushPendingIce, show, cleanupCallResources]
+    [userId, stopRingAlerts, resolveActiveMedia, createPeerConnection, flushPendingIce, show, cleanupCallResources]
   );
 
   /* ---------- Subscribe to org-wide incoming calls from members ---------- */
   useEffect(() => {
     if (!role.authenticated || !orgId || !userId) return;
 
-    const orgCh = supabase.channel(`chat-call-org-${orgId}`);
+    const orgCh = supabase.channel(`chat-call-org-${orgId}`, {
+      config: { broadcast: { self: false, ack: true } },
+    });
     orgChannelRef.current = orgCh;
 
     orgCh.on("broadcast", { event: "call-invite" }, ({ payload }) => {
@@ -534,6 +639,38 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const rt = createRingtonePlayer();
       ringtoneRef.current = rt;
       rt.start();
+
+      // Flash browser tab title & send desktop Notification for background tabs
+      if (typeof document !== "undefined") {
+        if (originalTitleRef.current === null) originalTitleRef.current = document.title;
+        const callLabel = incoming.callType === "video" ? "📹 Video Call" : "📞 Voice Call";
+        let tick = false;
+        if (titleFlashRef.current) clearInterval(titleFlashRef.current);
+        titleFlashRef.current = setInterval(() => {
+          tick = !tick;
+          document.title = tick
+            ? `${callLabel} — ${incoming.memberName}`
+            : originalTitleRef.current || "Psync Dashboard";
+        }, 1000);
+      }
+
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        try {
+          const n = new Notification(
+            `Incoming ${incoming.callType === "video" ? "Video" : "Voice"} Call`,
+            {
+              body: `${incoming.memberName} is calling you on Psync`,
+              tag: `psync-call-${incoming.callId}`,
+              requireInteraction: true,
+            }
+          );
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+          desktopNotifRef.current = n;
+        } catch {}
+      }
 
       if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
       ringTimeoutRef.current = setTimeout(() => {
@@ -581,34 +718,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         show("You are already in a call.");
         return;
       }
-      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-        show("Microphone/Camera access requires HTTPS or localhost.");
-        return;
-      }
 
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video:
-            callType === "video"
-              ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }
-              : false,
-        });
-      } catch {
-        show(
-          callType === "video"
-            ? "Camera & microphone permission is required for video calls."
-            : "Microphone permission is required for voice calls."
-        );
-        return;
+      ensureAudioContext();
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
       }
-
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-      setMuted(false);
-      setCameraOff(false);
-      setMinimized(false);
 
       const callId =
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -627,13 +741,52 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         callerName: staffName || "Gym Staff",
       };
 
+      // 1. Show calling UI & join room immediately so signaling never blocks on camera hardware
       setActiveCall(call);
       setPhase("ringing_outgoing");
+      setMuted(false);
+      setCameraOff(false);
+      setMediaNotice(null);
+      setMinimized(false);
 
-      const roomCh = joinCallRoom(call, stream, true);
+      const roomCh = joinCallRoom(call, true);
       roomCh.subscribe();
 
-      const memberWakeCh = supabase.channel(`chat-call-member-${memberId}`);
+      // 2. Acquire local mic/camera in parallel (with audio-only fallback if webcam unavailable)
+      const mediaPromise = acquireStaffMedia(callType)
+        .then(({ stream, videoFallback }) => {
+          if (phaseRef.current === "idle" || callRef.current?.callId !== callId) {
+            for (const t of stream.getTracks()) t.stop();
+            return null;
+          }
+          localStreamRef.current = stream;
+          setLocalStream(stream);
+          if (videoFallback) {
+            setCameraOff(true);
+            setMediaNotice("Camera unavailable — connected with audio only");
+          }
+          return stream;
+        })
+        .catch((err) => {
+          if (callRef.current?.callId === callId && phaseRef.current !== "idle") {
+            show(err instanceof Error ? err.message : "Microphone permission is required for calls.");
+            wakeChannelRef.current?.send({
+              type: "broadcast",
+              event: "call-cancel",
+              payload: { callId, reason: "media_error" },
+            });
+            cleanupCallResources();
+          }
+          return null;
+        });
+      localMediaPromiseRef.current = mediaPromise;
+
+      // 3. Send call-invite on member wake channel (plus thread channel if open)
+      const memberWakeCh = supabase.channel(`chat-call-member-${memberId}`, {
+        config: { broadcast: { self: false, ack: true } },
+      });
+      wakeChannelRef.current = memberWakeCh;
+
       const sendInvitePayload = () => {
         memberWakeCh.send({
           type: "broadcast",
@@ -658,14 +811,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           sendInvitePayload();
           if (inviteIntervalRef.current) clearInterval(inviteIntervalRef.current);
           inviteIntervalRef.current = setInterval(() => {
-            if (phaseRef.current === "ringing_outgoing") {
+            if (phaseRef.current === "ringing_outgoing" && callRef.current?.callId === callId) {
               sendInvitePayload();
             } else {
               if (inviteIntervalRef.current) {
                 clearInterval(inviteIntervalRef.current);
                 inviteIntervalRef.current = null;
               }
-              supabase.removeChannel(memberWakeCh);
             }
           }, 2500);
         }
@@ -679,7 +831,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             event: "call-cancel",
             payload: { callId, reason: "timeout" },
           });
-          setTimeout(() => supabase.removeChannel(memberWakeCh), 500);
           const icon = callType === "video" ? "📹" : "📞";
           sendCallSummaryLog(
             memberId,
@@ -689,8 +840,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           );
           show(`${call.memberName} did not answer`);
           cleanupCallResources();
-        } else {
-          supabase.removeChannel(memberWakeCh);
         }
       }, 45000);
     },
@@ -702,40 +851,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const call = callRef.current;
     if (!call || phaseRef.current !== "ringing_incoming") return;
 
-    stopRingtone();
+    stopRingAlerts();
     if (ringTimeoutRef.current) {
       clearTimeout(ringTimeoutRef.current);
       ringTimeoutRef.current = null;
     }
 
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      show("Microphone/Camera access requires HTTPS or localhost.");
-      return;
-    }
-
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video:
-          call.callType === "video"
-            ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }
-            : false,
-      });
-    } catch {
-      show(
-        call.callType === "video"
-          ? "Camera & microphone permission is required."
-          : "Microphone permission is required."
-      );
-      return;
-    }
-
-    localStreamRef.current = stream;
-    setLocalStream(stream);
+    setPhase("connecting");
     setMuted(false);
     setCameraOff(false);
-    setPhase("connecting");
+    setMediaNotice(null);
 
     // Claim call so other staff tabs stop ringing
     orgChannelRef.current?.send({
@@ -744,21 +869,67 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       payload: { callId: call.callId, acceptorId: userId },
     });
 
-    const roomCh = joinCallRoom(call, stream, false);
+    const mediaPromise = acquireStaffMedia(call.callType)
+      .then(({ stream, videoFallback }) => {
+        if (phaseRef.current === "idle" || callRef.current?.callId !== call.callId) {
+          for (const t of stream.getTracks()) t.stop();
+          return null;
+        }
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        if (videoFallback) {
+          setCameraOff(true);
+          setMediaNotice("Camera unavailable — receiving video with audio only");
+        }
+        return stream;
+      })
+      .catch((err) => {
+        show(err instanceof Error ? err.message : "Microphone permission is required.");
+        cleanupCallResources();
+        return null;
+      });
+    localMediaPromiseRef.current = mediaPromise;
+
+    const roomCh = joinCallRoom(call, false);
+    const sendAccepted = () => {
+      roomCh.send({
+        type: "broadcast",
+        event: "call-accepted",
+        payload: {
+          callId: call.callId,
+          acceptorId: userId,
+          acceptorRole: "staff",
+        },
+      });
+    };
+
     roomCh.subscribe((status) => {
       if (status === "SUBSCRIBED") {
-        roomCh.send({
-          type: "broadcast",
-          event: "call-accepted",
-          payload: {
-            callId: call.callId,
-            acceptorId: userId,
-            acceptorRole: "staff",
-          },
+        // Ensure local media is ready before inviting the caller to send SDP offer
+        mediaPromise.then((stream) => {
+          if (!stream || phaseRef.current === "idle") return;
+          sendAccepted();
+          if (acceptRetryRef.current) clearInterval(acceptRetryRef.current);
+          let attempts = 0;
+          acceptRetryRef.current = setInterval(() => {
+            attempts += 1;
+            if (
+              offerReceivedRef.current ||
+              phaseRef.current !== "connecting" ||
+              attempts >= 4
+            ) {
+              if (acceptRetryRef.current) {
+                clearInterval(acceptRetryRef.current);
+                acceptRetryRef.current = null;
+              }
+              return;
+            }
+            sendAccepted();
+          }, 1800);
         });
       }
     });
-  }, [stopRingtone, show, userId, joinCallRoom]);
+  }, [stopRingAlerts, show, userId, joinCallRoom, cleanupCallResources]);
 
   /* ---------- Decline incoming call ---------- */
   const declineIncomingCall = useCallback(() => {
@@ -791,16 +962,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (currentPhase === "ringing_outgoing") {
-      const memberWakeCh = supabase.channel(`chat-call-member-${call.memberId}`);
-      memberWakeCh.subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          memberWakeCh.send({
-            type: "broadcast",
-            event: "call-cancel",
-            payload: { callId: call.callId, reason: "cancelled" },
-          });
-          setTimeout(() => supabase.removeChannel(memberWakeCh), 500);
-        }
+      wakeChannelRef.current?.send({
+        type: "broadcast",
+        event: "call-cancel",
+        payload: { callId: call.callId, reason: "cancelled" },
       });
       const icon = call.callType === "video" ? "📹" : "📞";
       sendCallSummaryLog(
@@ -842,7 +1007,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const toggleCamera = useCallback(() => {
     const stream = localStreamRef.current;
-    if (!stream) return;
+    if (!stream || stream.getVideoTracks().length === 0) return;
     const next = !cameraOff;
     for (const track of stream.getVideoTracks()) {
       track.enabled = !next;
@@ -857,6 +1022,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [cleanupCallResources]);
 
   const isVideo = activeCall?.callType === "video";
+  const hasLocalVideo = Boolean(localStream && localStream.getVideoTracks().length > 0 && !cameraOff);
 
   return (
     <CallContext.Provider value={{ phase, activeCall, startCall, endCall }}>
@@ -879,7 +1045,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             borderRadius: 20,
             padding: 20,
             boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
-            border: "1px solid rgba(255,255,255,0.12)",
+            border: "1px solid rgba(255,255,255,0.14)",
           }}
           role="dialog"
           aria-label="Incoming call"
@@ -1066,6 +1232,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                       ? "Ringing…"
                       : "Connecting…"}
                   </div>
+                  {mediaNotice && (
+                    <div style={{ fontSize: 11, color: "#FF9F0A", marginTop: 2 }}>{mediaNotice}</div>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1131,25 +1300,26 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                     </div>
                   )}
                   {/* Local PiP preview */}
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    style={{
-                      position: "absolute",
-                      right: 16,
-                      bottom: 84,
-                      width: 132,
-                      height: 176,
-                      borderRadius: 14,
-                      objectFit: "cover",
-                      background: "#1f2028",
-                      border: "2px solid rgba(255,255,255,0.25)",
-                      transform: "scaleX(-1)",
-                      opacity: cameraOff ? 0.35 : 1,
-                    }}
-                  />
+                  {hasLocalVideo && (
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{
+                        position: "absolute",
+                        right: 16,
+                        bottom: 84,
+                        width: 132,
+                        height: 176,
+                        borderRadius: 14,
+                        objectFit: "cover",
+                        background: "#1f2028",
+                        border: "2px solid rgba(255,255,255,0.25)",
+                        transform: "scaleX(-1)",
+                      }}
+                    />
+                  )}
                 </div>
               ) : (
                 <div
@@ -1224,6 +1394,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={toggleCamera}
+                    disabled={!localStream || localStream.getVideoTracks().length === 0}
                     title={cameraOff ? "Turn camera on" : "Turn camera off"}
                     aria-label={cameraOff ? "Turn camera on" : "Turn camera off"}
                     style={{
@@ -1236,6 +1407,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                       display: "grid",
                       placeItems: "center",
                       cursor: "pointer",
+                      opacity: !localStream || localStream.getVideoTracks().length === 0 ? 0.45 : 1,
                     }}
                   >
                     {cameraOff ? <VideoOff size={20} /> : <Video size={20} />}

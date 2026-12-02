@@ -41,18 +41,44 @@ export async function uploadToCloudflareR2(
 
   const { uploadUrl, publicUrl } = (await res.json()) as { uploadUrl: string; publicUrl: string };
 
-  // 2. Upload file directly to Cloudflare R2 bucket
-  const putRes = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: {
-      "Content-Type": file.type,
-    },
-    body: file,
-  });
-
-  if (!putRes.ok) {
-    throw new Error(`Failed to upload to Cloudflare R2 (status: ${putRes.status}).`);
+  // 2. Try uploading directly to Cloudflare R2 bucket via presigned PUT URL
+  try {
+    const putRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+      },
+      body: file,
+    });
+    if (putRes.ok) {
+      return publicUrl;
+    }
+  } catch {
+    // Direct PUT can fail if bucket CORS is not configured for this origin — fall back to server upload
   }
 
-  return publicUrl;
+  // 3. CORS-safe server-proxy fallback through /api/upload-url (multipart/form-data)
+  const form = new FormData();
+  form.append("folder", folder);
+  form.append("file", file, file.name || `upload-${Date.now()}`);
+
+  const proxyRes = await fetch("/api/upload-url", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: form,
+  });
+
+  if (!proxyRes.ok) {
+    const err = await proxyRes.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to upload to Cloudflare R2 (status: ${proxyRes.status}).`);
+  }
+
+  const proxyData = (await proxyRes.json()) as { publicUrl?: string };
+  if (!proxyData.publicUrl) {
+    throw new Error("Cloudflare R2 upload did not return a public URL.");
+  }
+
+  return proxyData.publicUrl;
 }

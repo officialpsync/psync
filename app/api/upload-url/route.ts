@@ -21,9 +21,12 @@ const r2 = new S3Client({
 
 const ALLOWED: Record<string, { ext: string; maxMb: number }> = {
   "image/jpeg": { ext: "jpg", maxMb: 10 },
+  "image/jpg": { ext: "jpg", maxMb: 10 },
   "image/png": { ext: "png", maxMb: 10 },
   "image/webp": { ext: "webp", maxMb: 10 },
   "image/gif": { ext: "gif", maxMb: 10 },
+  "image/heic": { ext: "heic", maxMb: 10 },
+  "image/heif": { ext: "heif", maxMb: 10 },
   "video/mp4": { ext: "mp4", maxMb: 100 },
   "video/webm": { ext: "webm", maxMb: 100 },
   "video/quicktime": { ext: "mov", maxMb: 100 },
@@ -47,8 +50,53 @@ export async function POST(req: NextRequest) {
   const { data: role } = await supabase.from("user_roles").select("org_id, role, staff_role, permissions").eq("user_id", user.id).single();
   if (!role?.org_id) return NextResponse.json({ error: "No gym found for this account" }, { status: 403 });
 
-  // 2. What are they uploading?
-  const { contentType, size, folder } = (await req.json()) as { contentType: string; size: number; folder: string };
+  // 2. Multipart server-proxy upload (CORS-safe fallback) vs JSON presigned URL
+  const reqType = req.headers.get("content-type") || "";
+  if (reqType.includes("multipart/form-data")) {
+    const form = await req.formData();
+    const file = form.get("file");
+    const folder = String(form.get("folder") || "chat").trim();
+    if (!(file instanceof Blob)) {
+      return NextResponse.json({ error: "File is required" }, { status: 400 });
+    }
+    const contentType = (file.type || "image/jpeg").split(";")[0].trim().toLowerCase();
+    const size = file.size;
+
+    if (folder === "products" || folder === "programs") {
+      if (!resolvePermissions(role).permissions.leads) return NextResponse.json({ error: "Marketing access required" }, { status: 403 });
+      const error = marketingImageError(contentType, size);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      if (!process.env.R2_PUBLIC_URL) return NextResponse.json({ error: "Catalog image public URL is not configured" }, { status: 503 });
+    }
+    const rule = ALLOWED[contentType];
+    if (!rule) return NextResponse.json({ error: "Only JPG, PNG, WebP, GIF, HEIC, MP4, WebM or MOV files are allowed" }, { status: 400 });
+    if (!FOLDERS.has(folder)) return NextResponse.json({ error: "Invalid upload folder" }, { status: 400 });
+    if (!size || size > rule.maxMb * 1024 * 1024) {
+      return NextResponse.json({ error: `File is too large. Max ${rule.maxMb} MB.` }, { status: 400 });
+    }
+
+    const key = `${role.org_id}/${folder}/${crypto.randomUUID()}.${rule.ext}`;
+    const bodyBuf = new Uint8Array(await file.arrayBuffer());
+    await r2.send(
+      new PutObjectCommand({
+        Bucket: process.env.R2_BUCKET!,
+        Key: key,
+        ContentType: contentType,
+        ContentLength: bodyBuf.byteLength,
+        Body: bodyBuf,
+      }),
+    );
+
+    const publicBase = (process.env.R2_PUBLIC_URL || "").replace(/\/$/, "");
+    return NextResponse.json({
+      uploadUrl: "",
+      publicUrl: `${publicBase}/${key}`,
+      key,
+    });
+  }
+
+  const { contentType: rawType, size, folder } = (await req.json()) as { contentType: string; size: number; folder: string };
+  const contentType = (rawType || "").split(";")[0].trim().toLowerCase();
   if (folder === "products" || folder === "programs") {
     if (!resolvePermissions(role).permissions.leads) return NextResponse.json({ error: "Marketing access required" }, { status: 403 });
     const error = marketingImageError(contentType, size);
@@ -56,7 +104,7 @@ export async function POST(req: NextRequest) {
     if (!process.env.R2_PUBLIC_URL) return NextResponse.json({ error: "Catalog image public URL is not configured" }, { status: 503 });
   }
   const rule = ALLOWED[contentType];
-  if (!rule) return NextResponse.json({ error: "Only JPG, PNG, WebP, GIF, MP4, WebM or MOV files are allowed" }, { status: 400 });
+  if (!rule) return NextResponse.json({ error: "Only JPG, PNG, WebP, GIF, HEIC, MP4, WebM or MOV files are allowed" }, { status: 400 });
   if (!FOLDERS.has(folder)) return NextResponse.json({ error: "Invalid upload folder" }, { status: 400 });
   if (!size || size > rule.maxMb * 1024 * 1024) {
     return NextResponse.json({ error: `File is too large. Max ${rule.maxMb} MB.` }, { status: 400 });
