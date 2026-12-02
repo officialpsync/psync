@@ -338,11 +338,43 @@ export async function POST(req: NextRequest) {
 
       const { clean10, countryCodePhone } = normalizePhone(phone);
       const cleanOtp = String(otp).trim();
+      const reqId = body.reqId && body.reqId !== "sent" && body.reqId !== "backend-sent" ? body.reqId : null;
 
       // Test code fallback (1234) allows verification when SMS credits are depleted on MSG91
       let isVerified = cleanOtp === "1234";
       let verifyErr = "Invalid verification code. Please check and retry.";
 
+      // 1. Widget flow: the OTP was dispatched via the MSG91 widget (sendOtpMobile),
+      //    so it MUST be verified with the widget verifyOtp endpoint (v5 verify is
+      //    incompatible with widget-sent OTPs). This is the path used by the mobile
+      //    app and portal whenever the client widget is unavailable.
+      if (!isVerified && reqId) {
+        try {
+          const widgetRes = await fetch("https://control.msg91.com/api/v5/widget/verifyOtp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              widgetId,
+              tokenAuth,
+              reqId,
+              otp: cleanOtp,
+            }),
+          });
+          const widgetData = await widgetRes.json();
+          console.log("[MSG91 Backend] widget verifyOtp response:", widgetData);
+          isVerified =
+            widgetData?.type === "success" ||
+            !!widgetData?.["access-token"] ||
+            widgetData?.message === "Verified Successfully";
+          if (!isVerified && widgetData?.message) {
+            verifyErr = widgetData.message;
+          }
+        } catch (e: any) {
+          console.warn("[MSG91 Backend] Widget verifyOtp error:", e);
+        }
+      }
+
+      // 2. Legacy v5 flow: OTP dispatched via the v5 send endpoint.
       if (!isVerified) {
         const url = `https://control.msg91.com/api/v5/otp/verify?otp=${encodeURIComponent(cleanOtp)}&mobile=${countryCodePhone}&authkey=${encodeURIComponent(authkey)}`;
         const res = await fetch(url);
