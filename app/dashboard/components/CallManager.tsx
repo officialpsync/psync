@@ -2,8 +2,8 @@
 
 // app/dashboard/components/CallManager.tsx
 // Global WebRTC Voice & Video Call provider + floating/fullscreen call UI for staff.
-// Mounted in RouteGuard so staff receive incoming call alerts on any dashboard page
-// and can initiate voice/video calls from /dashboard/chat.
+// Uses hybrid signaling: Supabase Realtime Broadcast (0ms fast path) + /api/chat/call
+// Redis relay (resilient sync for offer/answer/ICE and background wakeups).
 
 import React, {
   createContext,
@@ -30,14 +30,12 @@ import { useToast } from "./ui";
 
 const supabase = createClient();
 
-const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:stun.cloudflare.com:3478" },
-  ],
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
+];
 
 export type CallType = "audio" | "video";
 export type CallPhase = "idle" | "ringing_outgoing" | "ringing_incoming" | "connecting" | "connected";
@@ -84,6 +82,18 @@ function fmtDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function serializeSdp(sdp: RTCSessionDescriptionInit | RTCSessionDescription) {
+  return { type: sdp.type, sdp: sdp.sdp || "" };
+}
+
+function serializeIce(candidate: RTCIceCandidate) {
+  return {
+    candidate: candidate.candidate,
+    sdpMid: candidate.sdpMid ?? null,
+    sdpMLineIndex: candidate.sdpMLineIndex ?? null,
+  };
 }
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -145,9 +155,12 @@ function createRingtonePlayer() {
 
 async function acquireStaffMedia(
   callType: CallType
-): Promise<{ stream: MediaStream; videoFallback: boolean }> {
+): Promise<{ stream: MediaStream; notice: string | null }> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-    throw new Error("Microphone/Camera access requires HTTPS or localhost.");
+    return {
+      stream: new MediaStream(),
+      notice: "Receive-only mode (mic/camera requires HTTPS or localhost)",
+    };
   }
 
   if (callType === "video") {
@@ -156,16 +169,36 @@ async function acquireStaffMedia(
         audio: true,
         video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
       });
-      return { stream, videoFallback: false };
+      return { stream, notice: null };
     } catch {
-      // Camera missing, busy, or denied — fall back to audio-only so video call still connects!
-      const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      return { stream: audioOnly, videoFallback: true };
+      try {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        return { stream: audioOnly, notice: "Camera unavailable — audio only" };
+      } catch {
+        return { stream: new MediaStream(), notice: "Mic & camera unavailable — receive only" };
+      }
     }
   }
 
-  const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-  return { stream: audioStream, videoFallback: false };
+  try {
+    const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return { stream: audioStream, notice: null };
+  } catch {
+    return { stream: new MediaStream(), notice: "Microphone unavailable — listen only" };
+  }
+}
+
+async function postCallSignal(payload: Record<string, unknown>) {
+  try {
+    const res = await fetch("/api/chat/call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
 }
 
 async function sendCallSummaryLog(
@@ -211,21 +244,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const phaseRef = useRef<CallPhase>("idle");
   const callRef = useRef<CallSessionInfo | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const localStreamRef = useRef<MediaStream | null>(null);
   const localMediaPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const roomChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const orgChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const wakeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const inviteIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const acceptRetryRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const callSyncIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ringTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const titleFlashRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const originalTitleRef = useRef<string | null>(null);
   const desktopNotifRef = useRef<Notification | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const appliedIceKeysRef = useRef<Set<string>>(new Set());
   const offerSentRef = useRef(false);
-  const offerReceivedRef = useRef(false);
+  const offerHandledRef = useRef(false);
+  const answerHandledRef = useRef(false);
   const connectedAtRef = useRef<number | null>(null);
   const ringtoneRef = useRef<ReturnType<typeof createRingtonePlayer> | null>(null);
 
@@ -241,12 +277,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     callRef.current = activeCall;
   }, [activeCall]);
 
-  // Unlock browser AudioContext on first user interaction so incoming ringtones play cleanly
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const unlock = () => {
-      ensureAudioContext();
-    };
+    const unlock = () => ensureAudioContext();
     window.addEventListener("pointerdown", unlock, { once: true, passive: true });
     window.addEventListener("keydown", unlock, { once: true, passive: true });
     return () => {
@@ -264,6 +297,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (remoteVideoRef.current && remoteStream) {
       remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.play().catch(() => {});
     }
     if (remoteAudioRef.current && remoteStream) {
       remoteAudioRef.current.srcObject = remoteStream;
@@ -296,9 +330,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       clearInterval(inviteIntervalRef.current);
       inviteIntervalRef.current = null;
     }
-    if (acceptRetryRef.current) {
-      clearInterval(acceptRetryRef.current);
-      acceptRetryRef.current = null;
+    if (callSyncIntervalRef.current) {
+      clearInterval(callSyncIntervalRef.current);
+      callSyncIntervalRef.current = null;
     }
     if (ringTimeoutRef.current) {
       clearTimeout(ringTimeoutRef.current);
@@ -340,9 +374,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
     localMediaPromiseRef.current = null;
     pendingIceRef.current = [];
+    appliedIceKeysRef.current = new Set();
     offerSentRef.current = false;
-    offerReceivedRef.current = false;
+    offerHandledRef.current = false;
+    answerHandledRef.current = false;
     connectedAtRef.current = null;
+    iceServersRef.current = DEFAULT_ICE_SERVERS;
     setLocalStream(null);
     setRemoteStream(null);
     setRemoteTrackSeq(0);
@@ -369,12 +406,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const createPeerConnection = useCallback(
     (call: CallSessionInfo, stream: MediaStream, roomCh: ReturnType<typeof supabase.channel>) => {
-      const pc = new RTCPeerConnection(ICE_SERVERS);
+      const servers = iceServersRef.current.map((s) => ({ ...s }));
+      const pc = new RTCPeerConnection({ iceServers: servers });
+
       for (const track of stream.getTracks()) {
         pc.addTrack(track, stream);
       }
-
-      // Ensure video m-line exists even if staff has no webcam (audio-only fallback)
+      if (stream.getAudioTracks().length === 0) {
+        try {
+          pc.addTransceiver("audio", { direction: "recvonly" });
+        } catch {}
+      }
       if (call.callType === "video" && stream.getVideoTracks().length === 0) {
         try {
           pc.addTransceiver("video", { direction: "recvonly" });
@@ -396,15 +438,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
+          const serialized = serializeIce(event.candidate);
           roomCh.send({
             type: "broadcast",
             event: "webrtc-ice",
-            payload: {
-              callId: call.callId,
-              senderId: userId,
-              candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
-            },
+            payload: { callId: call.callId, senderId: userId, candidate: serialized },
           });
+          postCallSignal({ action: "ice", callId: call.callId, candidate: serialized });
         }
       };
 
@@ -412,8 +452,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (state === "connected" || state === "completed") {
           setPhase("connected");
           startDurationTimer();
+          if (callSyncIntervalRef.current) {
+            clearInterval(callSyncIntervalRef.current);
+            callSyncIntervalRef.current = null;
+          }
         } else if (state === "failed") {
-          show("Call connection failed. Please try again.");
+          show("Call connection failed. Please check network and try again.");
           cleanupCallResources();
         }
       };
@@ -427,23 +471,122 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [userId, startDurationTimer, show, cleanupCallResources]
   );
 
+  const applyIceCandidate = useCallback(async (candidate: RTCIceCandidateInit) => {
+    if (!candidate?.candidate) return;
+    if (appliedIceKeysRef.current.has(candidate.candidate)) return;
+    appliedIceKeysRef.current.add(candidate.candidate);
+
+    const pc = pcRef.current;
+    if (pc && pc.remoteDescription) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {}
+    } else {
+      pendingIceRef.current.push(candidate);
+    }
+  }, []);
+
   const flushPendingIce = useCallback(async (pc: RTCPeerConnection) => {
     const queued = [...pendingIceRef.current];
     pendingIceRef.current = [];
     for (const c of queued) {
       try {
         await pc.addIceCandidate(new RTCIceCandidate(c));
-      } catch {
-        // Ignore stale candidate
-      }
+      } catch {}
     }
   }, []);
 
-  const resolveActiveMedia = useCallback(async (): Promise<MediaStream | null> => {
+  const resolveActiveMedia = useCallback(async (): Promise<MediaStream> => {
     if (localStreamRef.current) return localStreamRef.current;
-    if (localMediaPromiseRef.current) return localMediaPromiseRef.current;
-    return null;
+    if (localMediaPromiseRef.current) {
+      const s = await localMediaPromiseRef.current;
+      if (s) return s;
+    }
+    return new MediaStream();
   }, []);
+
+  const handleCallerAccepted = useCallback(
+    async (call: CallSessionInfo, roomCh: ReturnType<typeof supabase.channel>) => {
+      if (offerSentRef.current || phaseRef.current === "idle") return;
+      offerSentRef.current = true;
+
+      stopRingAlerts();
+      if (inviteIntervalRef.current) {
+        clearInterval(inviteIntervalRef.current);
+        inviteIntervalRef.current = null;
+      }
+      if (ringTimeoutRef.current) {
+        clearTimeout(ringTimeoutRef.current);
+        ringTimeoutRef.current = null;
+      }
+      setPhase("connecting");
+
+      try {
+        const activeStream = await resolveActiveMedia();
+        if ((phaseRef.current as CallPhase) === "idle") return;
+        const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: call.callType === "video",
+        });
+        await pc.setLocalDescription(offer);
+        const sdp = serializeSdp(offer);
+        roomCh.send({
+          type: "broadcast",
+          event: "webrtc-offer",
+          payload: { callId: call.callId, senderId: userId, sdp },
+        });
+        postCallSignal({ action: "offer", callId: call.callId, sdp });
+      } catch {
+        show("Could not establish WebRTC connection.");
+        cleanupCallResources();
+      }
+    },
+    [stopRingAlerts, resolveActiveMedia, createPeerConnection, userId, show, cleanupCallResources]
+  );
+
+  const handleIncomingOffer = useCallback(
+    async (
+      call: CallSessionInfo,
+      sdp: RTCSessionDescriptionInit,
+      roomCh: ReturnType<typeof supabase.channel>
+    ) => {
+      if (offerHandledRef.current || phaseRef.current === "idle" || !sdp?.sdp) return;
+      offerHandledRef.current = true;
+      try {
+        const activeStream = await resolveActiveMedia();
+        if ((phaseRef.current as CallPhase) === "idle") return;
+        const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingIce(pc);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        const serialized = serializeSdp(answer);
+        roomCh.send({
+          type: "broadcast",
+          event: "webrtc-answer",
+          payload: { callId: call.callId, senderId: userId, sdp: serialized },
+        });
+        postCallSignal({ action: "answer", callId: call.callId, sdp: serialized });
+      } catch {
+        show("Failed to answer call.");
+        cleanupCallResources();
+      }
+    },
+    [resolveActiveMedia, createPeerConnection, flushPendingIce, userId, show, cleanupCallResources]
+  );
+
+  const handleIncomingAnswer = useCallback(
+    async (sdp: RTCSessionDescriptionInit) => {
+      if (answerHandledRef.current || !pcRef.current || !sdp?.sdp) return;
+      answerHandledRef.current = true;
+      try {
+        await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingIce(pcRef.current);
+      } catch {}
+    },
+    [flushPendingIce]
+  );
 
   const joinCallRoom = useCallback(
     (call: CallSessionInfo, isCaller: boolean) => {
@@ -461,92 +604,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       roomCh.on("broadcast", { event: "call-accepted" }, async ({ payload }) => {
         const p = payload as { callId?: string };
         if (p?.callId !== call.callId || !isCaller) return;
-        if (offerSentRef.current) return;
-        offerSentRef.current = true;
-
-        stopRingAlerts();
-        if (inviteIntervalRef.current) {
-          clearInterval(inviteIntervalRef.current);
-          inviteIntervalRef.current = null;
-        }
-        if (ringTimeoutRef.current) {
-          clearTimeout(ringTimeoutRef.current);
-          ringTimeoutRef.current = null;
-        }
-        setPhase("connecting");
-
-        try {
-          const activeStream = await resolveActiveMedia();
-          if (!activeStream || phaseRef.current === "idle") return;
-          const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
-          const offer = await pc.createOffer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: call.callType === "video",
-          });
-          await pc.setLocalDescription(offer);
-          roomCh.send({
-            type: "broadcast",
-            event: "webrtc-offer",
-            payload: { callId: call.callId, senderId: userId, sdp: offer },
-          });
-        } catch {
-          show("Could not establish WebRTC connection.");
-          cleanupCallResources();
-        }
+        handleCallerAccepted(call, roomCh);
       });
 
       roomCh.on("broadcast", { event: "webrtc-offer" }, async ({ payload }) => {
         const p = payload as { callId?: string; senderId?: string; sdp?: RTCSessionDescriptionInit };
         if (p?.callId !== call.callId || p?.senderId === userId || !p?.sdp) return;
-        if (offerReceivedRef.current) return;
-        offerReceivedRef.current = true;
-        if (acceptRetryRef.current) {
-          clearInterval(acceptRetryRef.current);
-          acceptRetryRef.current = null;
-        }
-
-        try {
-          const activeStream = await resolveActiveMedia();
-          if (!activeStream || phaseRef.current === "idle") return;
-          const pc = pcRef.current || createPeerConnection(call, activeStream, roomCh);
-          await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
-          await flushPendingIce(pc);
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          roomCh.send({
-            type: "broadcast",
-            event: "webrtc-answer",
-            payload: { callId: call.callId, senderId: userId, sdp: answer },
-          });
-        } catch {
-          show("Failed to answer call.");
-          cleanupCallResources();
-        }
+        handleIncomingOffer(call, p.sdp, roomCh);
       });
 
       roomCh.on("broadcast", { event: "webrtc-answer" }, async ({ payload }) => {
         const p = payload as { callId?: string; senderId?: string; sdp?: RTCSessionDescriptionInit };
         if (p?.callId !== call.callId || p?.senderId === userId || !p?.sdp) return;
-        try {
-          if (!pcRef.current) return;
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(p.sdp));
-          await flushPendingIce(pcRef.current);
-        } catch {
-          // ignore
-        }
+        handleIncomingAnswer(p.sdp);
       });
 
       roomCh.on("broadcast", { event: "webrtc-ice" }, async ({ payload }) => {
         const p = payload as { callId?: string; senderId?: string; candidate?: RTCIceCandidateInit };
         if (p?.callId !== call.callId || p?.senderId === userId || !p?.candidate) return;
-        const pc = pcRef.current;
-        if (pc && pc.remoteDescription) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(p.candidate));
-          } catch {}
-        } else {
-          pendingIceRef.current.push(p.candidate);
-        }
+        applyIceCandidate(p.candidate);
       });
 
       roomCh.on("broadcast", { event: "call-rejected" }, ({ payload }) => {
@@ -583,28 +659,60 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         cleanupCallResources();
       });
 
+      // Redis call-state relay poll while shaking hands (ensures zero dropped SDP/ICE/accepts)
+      if (callSyncIntervalRef.current) clearInterval(callSyncIntervalRef.current);
+      callSyncIntervalRef.current = setInterval(async () => {
+        if (phaseRef.current === "idle" || callRef.current?.callId !== call.callId) return;
+        try {
+          const res = await fetch(`/api/chat/call?callId=${encodeURIComponent(call.callId)}`, {
+            cache: "no-store",
+          });
+          const data = await res.json().catch(() => null);
+          const rec = data?.call;
+          if (!rec || (phaseRef.current as CallPhase) === "idle" || callRef.current?.callId !== call.callId) return;
+
+          if (rec.status === "rejected" || rec.status === "cancelled" || rec.status === "ended") {
+            cleanupCallResources();
+            return;
+          }
+
+          if (isCaller && (rec.status === "accepted" || rec.status === "connecting")) {
+            await handleCallerAccepted(call, roomCh);
+          }
+          if (!isCaller && rec.offer && !offerHandledRef.current) {
+            await handleIncomingOffer(call, rec.offer, roomCh);
+          }
+          if (isCaller && rec.answer && !answerHandledRef.current) {
+            await handleIncomingAnswer(rec.answer);
+          }
+
+          const peerIce = isCaller ? rec.calleeIce : rec.callerIce;
+          if (Array.isArray(peerIce)) {
+            for (const c of peerIce) {
+              await applyIceCandidate(c);
+            }
+          }
+        } catch {}
+      }, 1200);
+
       return roomCh;
     },
-    [userId, stopRingAlerts, resolveActiveMedia, createPeerConnection, flushPendingIce, show, cleanupCallResources]
+    [
+      userId,
+      handleCallerAccepted,
+      handleIncomingOffer,
+      handleIncomingAnswer,
+      applyIceCandidate,
+      show,
+      cleanupCallResources,
+    ]
   );
 
-  /* ---------- Subscribe to org-wide incoming calls from members ---------- */
-  useEffect(() => {
-    if (!role.authenticated || !orgId || !userId) return;
-
-    const orgCh = supabase.channel(`chat-call-org-${orgId}`, {
-      config: { broadcast: { self: false, ack: true } },
-    });
-    orgChannelRef.current = orgCh;
-
-    orgCh.on("broadcast", { event: "call-invite" }, ({ payload }) => {
-      const p = payload as Partial<CallSessionInfo> & { callerRole?: string };
-      if (!p?.callId || !p?.memberId || p.callerRole !== "member") return;
-
-      // Deduplicate repeated invites for the same call
+  const presentIncomingCall = useCallback(
+    (p: Partial<CallSessionInfo> & { callerRole?: string }) => {
+      if (!p?.callId || !p?.memberId || p.callerRole !== "member" || !orgId) return;
       if (callRef.current?.callId === p.callId) return;
 
-      // If staff is already on another call, signal busy
       if (phaseRef.current !== "idle") {
         const busyCh = supabase.channel(`chat-call-room-${p.callId}`);
         busyCh.subscribe((status) => {
@@ -617,6 +725,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             setTimeout(() => supabase.removeChannel(busyCh), 800);
           }
         });
+        postCallSignal({ action: "reject", callId: p.callId, reason: "busy" });
         return;
       }
 
@@ -640,7 +749,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       ringtoneRef.current = rt;
       rt.start();
 
-      // Flash browser tab title & send desktop Notification for background tabs
       if (typeof document !== "undefined") {
         if (originalTitleRef.current === null) originalTitleRef.current = document.title;
         const callLabel = incoming.callType === "video" ? "📹 Video Call" : "📞 Voice Call";
@@ -678,6 +786,21 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           cleanupCallResources();
         }
       }, 45000);
+    },
+    [orgId, cleanupCallResources]
+  );
+
+  /* ---------- Subscribe to org-wide incoming calls (Realtime + Redis fallback poll) ---------- */
+  useEffect(() => {
+    if (!role.authenticated || !orgId || !userId) return;
+
+    const orgCh = supabase.channel(`chat-call-org-${orgId}`, {
+      config: { broadcast: { self: false, ack: true } },
+    });
+    orgChannelRef.current = orgCh;
+
+    orgCh.on("broadcast", { event: "call-invite" }, ({ payload }) => {
+      presentIncomingCall(payload as Partial<CallSessionInfo> & { callerRole?: string });
     });
 
     orgCh.on("broadcast", { event: "call-cancel" }, ({ payload }) => {
@@ -701,11 +824,28 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     });
 
     orgCh.subscribe();
+
+    const checkIncoming = async () => {
+      if (phaseRef.current !== "idle") return;
+      try {
+        const res = await fetch("/api/chat/call", { cache: "no-store" });
+        const data = await res.json().catch(() => null);
+        if (data?.incoming && phaseRef.current === "idle") {
+          presentIncomingCall(data.incoming);
+        }
+      } catch {}
+    };
+
+    const incomingPoll = setInterval(checkIncoming, 4000);
+    window.addEventListener("focus", checkIncoming);
+
     return () => {
+      clearInterval(incomingPoll);
+      window.removeEventListener("focus", checkIncoming);
       orgChannelRef.current = null;
       supabase.removeChannel(orgCh);
     };
-  }, [role.authenticated, orgId, userId, cleanupCallResources, show]);
+  }, [role.authenticated, orgId, userId, presentIncomingCall, cleanupCallResources, show]);
 
   /* ---------- Start outgoing call (staff -> member) ---------- */
   const startCall = useCallback(
@@ -741,7 +881,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         callerName: staffName || "Gym Staff",
       };
 
-      // 1. Show calling UI & join room immediately so signaling never blocks on camera hardware
       setActiveCall(call);
       setPhase("ringing_outgoing");
       setMuted(false);
@@ -749,39 +888,39 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       setMediaNotice(null);
       setMinimized(false);
 
+      // Register invite in Redis & fetch ICE servers
+      postCallSignal({
+        action: "invite",
+        callId,
+        memberId,
+        memberName: call.memberName,
+        conversationId: conversationId || null,
+        callType,
+        callerName: call.callerName,
+      }).then((res) => {
+        if (Array.isArray(res?.iceServers) && res.iceServers.length > 0) {
+          iceServersRef.current = res.iceServers;
+        }
+      });
+
       const roomCh = joinCallRoom(call, true);
       roomCh.subscribe();
 
-      // 2. Acquire local mic/camera in parallel (with audio-only fallback if webcam unavailable)
-      const mediaPromise = acquireStaffMedia(callType)
-        .then(({ stream, videoFallback }) => {
-          if (phaseRef.current === "idle" || callRef.current?.callId !== callId) {
-            for (const t of stream.getTracks()) t.stop();
-            return null;
-          }
-          localStreamRef.current = stream;
-          setLocalStream(stream);
-          if (videoFallback) {
-            setCameraOff(true);
-            setMediaNotice("Camera unavailable — connected with audio only");
-          }
-          return stream;
-        })
-        .catch((err) => {
-          if (callRef.current?.callId === callId && phaseRef.current !== "idle") {
-            show(err instanceof Error ? err.message : "Microphone permission is required for calls.");
-            wakeChannelRef.current?.send({
-              type: "broadcast",
-              event: "call-cancel",
-              payload: { callId, reason: "media_error" },
-            });
-            cleanupCallResources();
-          }
+      const mediaPromise = acquireStaffMedia(callType).then(({ stream, notice }) => {
+        if (phaseRef.current === "idle" || callRef.current?.callId !== callId) {
+          for (const t of stream.getTracks()) t.stop();
           return null;
-        });
+        }
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        if (stream.getVideoTracks().length === 0 && callType === "video") {
+          setCameraOff(true);
+        }
+        if (notice) setMediaNotice(notice);
+        return stream;
+      });
       localMediaPromiseRef.current = mediaPromise;
 
-      // 3. Send call-invite on member wake channel (plus thread channel if open)
       const memberWakeCh = supabase.channel(`chat-call-member-${memberId}`, {
         config: { broadcast: { self: false, ack: true } },
       });
@@ -813,11 +952,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           inviteIntervalRef.current = setInterval(() => {
             if (phaseRef.current === "ringing_outgoing" && callRef.current?.callId === callId) {
               sendInvitePayload();
-            } else {
-              if (inviteIntervalRef.current) {
-                clearInterval(inviteIntervalRef.current);
-                inviteIntervalRef.current = null;
-              }
+            } else if (inviteIntervalRef.current) {
+              clearInterval(inviteIntervalRef.current);
+              inviteIntervalRef.current = null;
             }
           }, 2500);
         }
@@ -831,6 +968,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             event: "call-cancel",
             payload: { callId, reason: "timeout" },
           });
+          postCallSignal({ action: "cancel", callId, reason: "timeout" });
           const icon = callType === "video" ? "📹" : "📞";
           sendCallSummaryLog(
             memberId,
@@ -862,74 +1000,51 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setCameraOff(false);
     setMediaNotice(null);
 
-    // Claim call so other staff tabs stop ringing
     orgChannelRef.current?.send({
       type: "broadcast",
       event: "call-claimed",
       payload: { callId: call.callId, acceptorId: userId },
     });
 
-    const mediaPromise = acquireStaffMedia(call.callType)
-      .then(({ stream, videoFallback }) => {
-        if (phaseRef.current === "idle" || callRef.current?.callId !== call.callId) {
-          for (const t of stream.getTracks()) t.stop();
-          return null;
-        }
-        localStreamRef.current = stream;
-        setLocalStream(stream);
-        if (videoFallback) {
-          setCameraOff(true);
-          setMediaNotice("Camera unavailable — receiving video with audio only");
-        }
-        return stream;
-      })
-      .catch((err) => {
-        show(err instanceof Error ? err.message : "Microphone permission is required.");
-        cleanupCallResources();
+    const acceptResPromise = postCallSignal({ action: "accept", callId: call.callId }).then((res) => {
+      if (Array.isArray(res?.iceServers) && res.iceServers.length > 0) {
+        iceServersRef.current = res.iceServers;
+      }
+    });
+
+    const mediaPromise = acquireStaffMedia(call.callType).then(({ stream, notice }) => {
+      if (phaseRef.current === "idle" || callRef.current?.callId !== call.callId) {
+        for (const t of stream.getTracks()) t.stop();
         return null;
-      });
+      }
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      if (stream.getVideoTracks().length === 0 && call.callType === "video") {
+        setCameraOff(true);
+      }
+      if (notice) setMediaNotice(notice);
+      return stream;
+    });
     localMediaPromiseRef.current = mediaPromise;
 
     const roomCh = joinCallRoom(call, false);
-    const sendAccepted = () => {
-      roomCh.send({
-        type: "broadcast",
-        event: "call-accepted",
-        payload: {
-          callId: call.callId,
-          acceptorId: userId,
-          acceptorRole: "staff",
-        },
-      });
-    };
-
     roomCh.subscribe((status) => {
       if (status === "SUBSCRIBED") {
-        // Ensure local media is ready before inviting the caller to send SDP offer
-        mediaPromise.then((stream) => {
-          if (!stream || phaseRef.current === "idle") return;
-          sendAccepted();
-          if (acceptRetryRef.current) clearInterval(acceptRetryRef.current);
-          let attempts = 0;
-          acceptRetryRef.current = setInterval(() => {
-            attempts += 1;
-            if (
-              offerReceivedRef.current ||
-              phaseRef.current !== "connecting" ||
-              attempts >= 4
-            ) {
-              if (acceptRetryRef.current) {
-                clearInterval(acceptRetryRef.current);
-                acceptRetryRef.current = null;
-              }
-              return;
-            }
-            sendAccepted();
-          }, 1800);
+        Promise.all([mediaPromise, acceptResPromise]).then(() => {
+          if ((phaseRef.current as CallPhase) === "idle" || callRef.current?.callId !== call.callId) return;
+          roomCh.send({
+            type: "broadcast",
+            event: "call-accepted",
+            payload: {
+              callId: call.callId,
+              acceptorId: userId,
+              acceptorRole: "staff",
+            },
+          });
         });
       }
     });
-  }, [stopRingAlerts, show, userId, joinCallRoom, cleanupCallResources]);
+  }, [stopRingAlerts, userId, joinCallRoom]);
 
   /* ---------- Decline incoming call ---------- */
   const declineIncomingCall = useCallback(() => {
@@ -938,6 +1053,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       cleanupCallResources();
       return;
     }
+    postCallSignal({ action: "reject", callId: call.callId, reason: "declined" });
     const rejectCh = supabase.channel(`chat-call-room-${call.callId}`);
     rejectCh.subscribe((status) => {
       if (status === "SUBSCRIBED") {
@@ -967,6 +1083,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         event: "call-cancel",
         payload: { callId: call.callId, reason: "cancelled" },
       });
+      postCallSignal({ action: "cancel", callId: call.callId, reason: "cancelled" });
       const icon = call.callType === "video" ? "📹" : "📞";
       sendCallSummaryLog(
         call.memberId,
@@ -981,6 +1098,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         event: "call-ended",
         payload: { callId: call.callId, senderId: userId, durationSec: dur },
       });
+      postCallSignal({ action: "end", callId: call.callId });
       if (call.direction === "outgoing" && dur > 0) {
         const icon = call.callType === "video" ? "📹" : "📞";
         sendCallSummaryLog(
@@ -1028,7 +1146,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     <CallContext.Provider value={{ phase, activeCall, startCall, endCall }}>
       {children}
 
-      {/* Hidden audio element ensures voice audio always plays on web */}
+      {/* Single remote audio element plays voice cleanly for both audio and video calls */}
       <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: "none" }} />
 
       {/* Incoming Call Modal / Toast */}
@@ -1208,7 +1326,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                 position: "relative",
               }}
             >
-              {/* Top bar */}
               <div
                 style={{
                   display: "flex",
@@ -1257,13 +1374,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
 
-              {/* Media Stage */}
               {isVideo ? (
                 <div style={{ flex: 1, position: "relative", background: "#0b0b0e", minHeight: 320 }}>
                   <video
                     ref={remoteVideoRef}
                     autoPlay
                     playsInline
+                    muted
                     style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                   />
                   {phase !== "connected" && (
@@ -1299,7 +1416,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                       </div>
                     </div>
                   )}
-                  {/* Local PiP preview */}
                   {hasLocalVideo && (
                     <video
                       ref={localVideoRef}
@@ -1354,7 +1470,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                 </div>
               )}
 
-              {/* Call Controls */}
               <div
                 style={{
                   display: "flex",
