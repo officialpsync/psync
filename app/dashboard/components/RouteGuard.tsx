@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useRole, type Permissions } from "./useRole"
+import { CallProvider } from "./CallManager"
 
 // Longest prefix wins, so a more specific path (e.g. /dashboard/diet/recipes)
 // can require a different permission than its parent (/dashboard/diet).
@@ -58,5 +59,5 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
   // Render nothing while auth/role resolves or when unauthenticated to prevent flashing protected UI.
   if (roleData.loading || !roleData.authenticated) return null
 
-  return <>{children}</>
+  return <CallProvider>{children}</CallProvider>
 }

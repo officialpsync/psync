@@ -29,7 +29,7 @@ const ALLOWED: Record<string, { ext: string; maxMb: number }> = {
   "video/quicktime": { ext: "mov", maxMb: 100 },
 };
 
-const FOLDERS = new Set(["exercises", "support", "tickets", "logos", "members", "products", "programs"]);
+const FOLDERS = new Set(["exercises", "support", "tickets", "logos", "members", "products", "programs", "chat"]);
 
 export async function POST(req: NextRequest) {
   // 1. Who is asking?

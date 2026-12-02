@@ -3,6 +3,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
+import { ensureOnboardingForm } from "@/lib/server/onboarding";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -51,8 +52,18 @@ export async function POST(req: NextRequest) {
 
     const nowIso = new Date().toISOString();
 
-    // 1. Update member_onboarding_forms if table exists
-    if (formId) {
+    // 1. Ensure a form record exists, then persist the submitted responses.
+    //    Members can self-onboard from the app before a trainer dispatches a
+    //    form (formId is null); without this the responses would be lost and
+    //    the dashboard would show "submitted" with no data.
+    const resolvedFormId = await ensureOnboardingForm({
+      db,
+      memberId,
+      orgId: member.org_id,
+      formId: formId || null,
+    });
+
+    if (resolvedFormId) {
       try {
         await db
           .from("member_onboarding_forms")
@@ -62,7 +73,7 @@ export async function POST(req: NextRequest) {
             submitted_at: nowIso,
             updated_at: nowIso,
           })
-          .eq("id", formId);
+          .eq("id", resolvedFormId);
       } catch (e) {
         console.warn("Could not update member_onboarding_forms table:", e);
       }
@@ -87,7 +98,7 @@ export async function POST(req: NextRequest) {
     // 3. Log activity record
     try {
       await db.from("member_onboarding_activities").insert({
-        form_id: formId || crypto.randomUUID(),
+        form_id: resolvedFormId || crypto.randomUUID(),
         member_id: member.id,
         org_id: member.org_id,
         event_type: "submitted",

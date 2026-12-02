@@ -142,9 +142,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (d.food_allergies) {
-      memberUpdatePayload.food_intolerances = Array.isArray(d.food_allergies)
-        ? d.food_allergies
-        : [d.food_allergies];
+      const allergies = Array.isArray(d.food_allergies) ? d.food_allergies : [d.food_allergies];
+      memberUpdatePayload.food_intolerances = allergies;
+      memberUpdatePayload.allergies = allergies;
     }
 
     if (d.foods_disliked) {
@@ -169,6 +169,31 @@ export async function POST(req: NextRequest) {
         ? d.preferred_cuisines
         : [d.preferred_cuisines];
     }
+
+    // ── Persist the remaining collected fields so the master member profile is
+    //    complete after sync (not just the subset above). ──────────────────────
+    const asArray = (v: any) => (Array.isArray(v) ? v : [v]);
+
+    if (d.marital_status) memberUpdatePayload.marital_status = d.marital_status;
+    if (d.blood_group) memberUpdatePayload.blood_group = d.blood_group;
+    if (d.smoking_alcohol) memberUpdatePayload.smoking_alcohol = asArray(d.smoking_alcohol);
+    if (d.menstrual_status) memberUpdatePayload.menstrual_status = d.menstrual_status;
+    if (d.menstrual_cycle_length) memberUpdatePayload.menstrual_cycle_length = d.menstrual_cycle_length;
+    if (d.pregnancy_breastfeeding) memberUpdatePayload.pregnancy_status = d.pregnancy_breastfeeding;
+    if (d.target_timeline) memberUpdatePayload.target_timeline = d.target_timeline;
+    if (d.training_experience) memberUpdatePayload.training_experience = d.training_experience;
+    if (d.preferred_workout_time) memberUpdatePayload.preferred_workout_time = d.preferred_workout_time;
+    if (d.sleep_per_night) memberUpdatePayload.sleep_per_night = d.sleep_per_night;
+    if (d.daily_water_intake) memberUpdatePayload.daily_water_intake = d.daily_water_intake;
+    if (d.stress_level) memberUpdatePayload.stress_level = d.stress_level;
+    if (d.current_supplements) memberUpdatePayload.current_supplements = asArray(d.current_supplements);
+    if (d.snacks_and_other_meals) memberUpdatePayload.snacks_and_other_meals = d.snacks_and_other_meals;
+    if (d.foods_enjoyed) memberUpdatePayload.foods_enjoyed = asArray(d.foods_enjoyed);
+    if (d.injuries_or_pain) memberUpdatePayload.injuries_or_pain = asArray(d.injuries_or_pain);
+    if (d.family_medical_history) {
+      memberUpdatePayload.family_medical_history = asArray(d.family_medical_history);
+    }
+    if (d.medical_report_urls) memberUpdatePayload.medical_report_urls = asArray(d.medical_report_urls);
 
     if (trainerNotes) {
       memberUpdatePayload.notes = member.notes

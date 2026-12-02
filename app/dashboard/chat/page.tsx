@@ -9,10 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search, Send, Check, CheckCheck, MessageSquare, X, Paperclip,
-  Smile, MoreVertical, Loader2, ArrowLeft,
+  Smile, MoreVertical, Loader2, ArrowLeft, Phone, Video, Image as ImageIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../components/useRole";
+import { useCall } from "../components/CallManager";
 import { Avatar, useToast } from "../components/ui";
 
 const supabase = createClient();
@@ -78,6 +79,7 @@ function dayKey(iso: string): string {
 export default function ChatPage() {
   const role = useRole();
   const { show } = useToast();
+  const { startCall, phase: callPhase } = useCall();
   const orgId = role.org_id;
   const userId = role.user_id;
 
@@ -95,6 +97,9 @@ export default function ChatPage() {
   const [typingName, setTypingName] = useState<string | null>(null);
   const [online, setOnline] = useState<Record<string, boolean>>({});
   const [showMobileThread, setShowMobileThread] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [stagedImage, setStagedImage] = useState<{ url: string; type: string } | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -395,8 +400,35 @@ export default function ChatPage() {
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (stagedImage) {
+      const img = stagedImage;
+      setStagedImage(null);
+      doSend(draft, img);
+      return;
+    }
     doSend(draft);
   };
+
+  const handleImageFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      show("Please select an image file (JPG, PNG, WebP, or GIF)");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      show("Image must be under 10 MB");
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const { uploadToCloudflareR2 } = await import("@/lib/r2-client");
+      const url = await uploadToCloudflareR2(file, "chat");
+      setStagedImage({ url, type: (file.type || "image/jpeg").slice(0, 20) });
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploadingImage(false);
+    }
+  }, [show]);
 
   /* ---------- derived ---------- */
   const selectedMember = useMemo(
@@ -431,6 +463,7 @@ export default function ChatPage() {
 
   const openMember = (m: MemberRow) => {
     setSelectedMemberId(m.id);
+    setStagedImage(null);
     setShowMobileThread(true);
   };
 
@@ -571,9 +604,47 @@ export default function ChatPage() {
                     )}
                   </div>
                 </div>
-                <button type="button" className="chat-icon-btn" aria-label="Member options" title="Member options">
-                  <MoreVertical size={19} />
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <button
+                    type="button"
+                    className="chat-icon-btn"
+                    disabled={callPhase !== "idle"}
+                    onClick={() =>
+                      startCall({
+                        memberId: selectedMember.id,
+                        memberName: selectedMember.full_name || selectedMember.phone || "Member",
+                        conversationId: activeConversationId,
+                        callType: "audio",
+                        staffName,
+                      })
+                    }
+                    aria-label="Voice call"
+                    title="Voice call"
+                  >
+                    <Phone size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-icon-btn"
+                    disabled={callPhase !== "idle"}
+                    onClick={() =>
+                      startCall({
+                        memberId: selectedMember.id,
+                        memberName: selectedMember.full_name || selectedMember.phone || "Member",
+                        conversationId: activeConversationId,
+                        callType: "video",
+                        staffName,
+                      })
+                    }
+                    aria-label="Video call"
+                    title="Video call"
+                  >
+                    <Video size={19} />
+                  </button>
+                  <button type="button" className="chat-icon-btn" aria-label="Member options" title="Member options">
+                    <MoreVertical size={19} />
+                  </button>
+                </div>
               </header>
 
               <div className="chat-messages" ref={scrollRef}>
@@ -596,7 +667,12 @@ export default function ChatPage() {
                               <div className="chat-attachment">
                                 {m.attachment_type?.startsWith("image") ? (
                                   // eslint-disable-next-line @next/next/no-img-element
-                                  <img src={m.attachment_url} alt="attachment" />
+                                  <img
+                                    src={m.attachment_url}
+                                    alt="attachment"
+                                    onClick={() => setLightboxUrl(m.attachment_url)}
+                                    style={{ cursor: "zoom-in" }}
+                                  />
                                 ) : (
                                   <a href={m.attachment_url} target="_blank" rel="noreferrer">
                                     <Paperclip size={14} /> Attachment
@@ -604,7 +680,13 @@ export default function ChatPage() {
                                 )}
                               </div>
                             )}
-                            {m.body && <span className="chat-bubble-text">{m.body}</span>}
+                            {m.body && (
+                              <span className="chat-bubble-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                {m.attachment_type === "call_audio" && <Phone size={14} style={{ flexShrink: 0, opacity: 0.8 }} />}
+                                {m.attachment_type === "call_video" && <Video size={14} style={{ flexShrink: 0, opacity: 0.8 }} />}
+                                <span>{m.body}</span>
+                              </span>
+                            )}
                             <span className="chat-meta">
                               <span>{fmtTime(m.created_at)}</span>
                               {mine && !m.pending && (
@@ -622,6 +704,26 @@ export default function ChatPage() {
                 )}
               </div>
 
+              {stagedImage && (
+                <div className="chat-staged-bar">
+                  <div className="chat-staged-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={stagedImage.url} alt="Ready to send" />
+                    <button
+                      type="button"
+                      className="chat-staged-remove"
+                      onClick={() => setStagedImage(null)}
+                      aria-label="Remove image"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <span style={{ fontSize: 12.5, color: "var(--text-secondary, #666)" }}>
+                    Image saved to R2 • Add a caption or press Send
+                  </span>
+                </div>
+              )}
+
               <form className="chat-composer" onSubmit={onSubmit}>
                 <input
                   ref={fileRef}
@@ -632,32 +734,46 @@ export default function ChatPage() {
                     const file = e.target.files?.[0];
                     e.target.value = "";
                     if (!file) return;
-                    if (file.size > 8 * 1024 * 1024) { show("Image must be under 8MB"); return; }
-                    try {
-                      const { uploadToCloudflareR2 } = await import("@/lib/r2-client");
-                      const url = await uploadToCloudflareR2(file, "support");
-                      doSend("", { url, type: file.type || "image" });
-                    } catch {
-                      show("Upload failed");
-                    }
+                    await handleImageFile(file);
                   }}
                 />
-                <button type="button" className="chat-icon-btn" onClick={() => fileRef.current?.click()} aria-label="Attach image" title="Attach image">
-                  <Paperclip size={20} />
+                <button
+                  type="button"
+                  className="chat-icon-btn"
+                  disabled={uploadingImage}
+                  onClick={() => fileRef.current?.click()}
+                  aria-label="Share image"
+                  title="Share image"
+                >
+                  {uploadingImage ? <Loader2 size={19} className="ps-spin" /> : <ImageIcon size={20} />}
                 </button>
                 <div className="chat-input-wrap">
                   <input
                     className="chat-input"
                     value={draft}
                     onChange={(e) => { setDraft(e.target.value); sendTyping(); }}
-                    placeholder="Type a message"
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      for (const item of Array.from(items)) {
+                        if (item.type.startsWith("image/")) {
+                          const file = item.getAsFile();
+                          if (file) {
+                            e.preventDefault();
+                            handleImageFile(file);
+                            break;
+                          }
+                        }
+                      }
+                    }}
+                    placeholder={stagedImage ? "Add a caption (optional)…" : "Type a message"}
                     aria-label="Message"
                   />
                   <button type="button" className="chat-icon-btn chat-emoji" aria-label="Emoji" title="Emoji" onClick={() => setDraft((d) => d + "😊")}>
                     <Smile size={20} />
                   </button>
                 </div>
-                <button type="submit" className="chat-send" disabled={sending || (!draft.trim())} aria-label="Send">
+                <button type="submit" className="chat-send" disabled={sending || uploadingImage || (!draft.trim() && !stagedImage)} aria-label="Send">
                   {sending ? <Loader2 size={18} className="ps-spin" /> : <Send size={18} />}
                 </button>
               </form>
@@ -665,6 +781,53 @@ export default function ChatPage() {
           )}
         </section>
       </div>
+
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9998,
+            background: "rgba(0,0,0,0.86)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 20,
+          }}
+          role="dialog"
+          aria-label="Image preview"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Close image preview"
+            style={{
+              position: "absolute",
+              top: 18,
+              right: 18,
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              border: "none",
+              background: "rgba(255,255,255,0.16)",
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              cursor: "pointer",
+            }}
+          >
+            <X size={20} />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxUrl}
+            alt="Shared chat image"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: "92vw", maxHeight: "88vh", borderRadius: 12, objectFit: "contain" }}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -734,6 +897,10 @@ const CHAT_CSS = `
 .chat-attachment img { max-width:100%; border-radius:10px; display:block; max-height:260px; object-fit:cover; }
 .chat-attachment a { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--blue,#0A84FF); text-decoration:none; }
 .chat-composer { display:flex; align-items:flex-end; gap:8px; padding:11px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-staged-bar { display:flex; align-items:center; gap:12px; padding:8px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-staged-thumb { position:relative; width:54px; height:54px; border-radius:10px; overflow:hidden; border:1px solid var(--border, rgba(0,0,0,.1)); flex-shrink:0; }
+.chat-staged-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.chat-staged-remove { position:absolute; top:2px; right:2px; width:18px; height:18px; border-radius:9px; border:none; background:rgba(0,0,0,0.7); color:#fff; display:grid; place-items:center; cursor:pointer; padding:0; }
 .chat-input-wrap { flex:1; display:flex; align-items:center; background:var(--surface-subtle, rgba(0,0,0,.04)); border-radius:12px; padding:0 6px 0 12px; }
 .chat-input { flex:1; border:none; background:transparent; outline:none; height:42px; font-size:14.5px; color:var(--text-primary,#111); }
 .chat-emoji { padding:6px; }

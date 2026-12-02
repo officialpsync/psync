@@ -3,6 +3,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
+import { ensureOnboardingForm } from "@/lib/server/onboarding";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -70,8 +71,36 @@ export async function POST(req: NextRequest) {
 
     const db = adminClient();
 
+    // Resolve org_id (activity rows require a valid organization FK). Fall back
+    // to the member's org when the client did not supply one.
+    let resolvedOrgId = orgId && orgId !== "00000000-0000-0000-0000-000000000000" ? orgId : null;
+    if (!resolvedOrgId) {
+      const { data: m } = await db
+        .from("members")
+        .select("org_id")
+        .eq("id", memberId)
+        .maybeSingle();
+      resolvedOrgId = m?.org_id || null;
+    }
+
+    if (!resolvedOrgId) {
+      return NextResponse.json(
+        { error: "Could not resolve organization for member." },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    // Guarantee a form record exists so drafts persist and the activity FK holds,
+    // even when the member started onboarding from the app (no trainer form yet).
+    const resolvedFormId = await ensureOnboardingForm({
+      db,
+      memberId,
+      orgId: resolvedOrgId,
+      formId: formId || null,
+    });
+
     // 1. If draftData provided, update draft in member_onboarding_forms
-    if (draftData && formId) {
+    if (draftData && resolvedFormId) {
       try {
         await db
           .from("member_onboarding_forms")
@@ -80,7 +109,7 @@ export async function POST(req: NextRequest) {
             status: "in_progress",
             updated_at: new Date().toISOString(),
           })
-          .eq("id", formId);
+          .eq("id", resolvedFormId);
       } catch {
         // Table might not exist yet
       }
@@ -89,9 +118,9 @@ export async function POST(req: NextRequest) {
     // 2. Insert into activity log
     try {
       await db.from("member_onboarding_activities").insert({
-        form_id: formId || crypto.randomUUID(),
+        form_id: resolvedFormId || crypto.randomUUID(),
         member_id: memberId,
-        org_id: orgId || "00000000-0000-0000-0000-000000000000",
+        org_id: resolvedOrgId,
         event_type: eventType,
         actor_type: actorType,
         actor_name: actorName,

@@ -4,7 +4,7 @@
 
 import { createClient } from "@/lib/supabase";
 
-export type R2Folder = "logos" | "members" | "exercises" | "support" | "tickets" | "products" | "programs";
+export type R2Folder = "logos" | "members" | "exercises" | "support" | "tickets" | "products" | "programs" | "chat";
 
 /**
  * Uploads an image/media file directly to Cloudflare R2 storage.

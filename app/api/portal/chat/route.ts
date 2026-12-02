@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
         : null;
     const attachmentType =
       typeof payload?.attachmentType === "string" && payload.attachmentType.trim()
-        ? payload.attachmentType.trim()
+        ? payload.attachmentType.trim().slice(0, 20)
         : null;
 
     if (!rawBody && !attachmentUrl) {
