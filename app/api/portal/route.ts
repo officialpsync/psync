@@ -218,9 +218,11 @@ export async function GET(req: NextRequest) {
     }
 
     let pendingFeedbackCount = 0;
+    let pendingFeedbackRequests: unknown[] = [];
     try {
       const fbBundle = await getMemberFeedbackBundle(db, orgId, targetId);
       pendingFeedbackCount = fbBundle.pendingRequests.length;
+      pendingFeedbackRequests = fbBundle.pendingRequests;
     } catch {
       // Non-fatal
     }
@@ -240,6 +242,7 @@ export async function GET(req: NextRequest) {
         chatUnreadCount,
         chatConversationId,
         pendingFeedbackCount,
+        pendingFeedbackRequests,
         onboarding: onboardingForm || {
           status: member.onboarding_status || "unassigned",
           token: member.onboarding_token || null,

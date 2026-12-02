@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  Sun, Moon, SlidersHorizontal, LayoutGrid, Check,
+  Sun, Moon, SlidersHorizontal, LayoutGrid, Check, MessagesSquare,
 } from "lucide-react";
 import { MemberActivityFeed } from "./MemberActivityFeed";
 
@@ -98,6 +98,17 @@ export function DashboardTopBar({
 
       {/* ── Right: Badges, Profile & Actions ── */}
       <div className="db-topbar-right">
+        {/* Quick Chat Shortcut */}
+        <Link
+          href="/dashboard/chat"
+          className={`db-topbar-iconbtn ${pathname === "/dashboard/chat" ? "db-topbar-iconbtn--active" : ""}`}
+          title="In-Gym Member Chat"
+          aria-label="In-Gym Member Chat"
+          style={{ textDecoration: "none" }}
+        >
+          <MessagesSquare size={15} />
+        </Link>
+
         {/* Live Notification Bell with Activity Feed */}
         <MemberActivityFeed orgId={orgId} pillBadge={true} />
 

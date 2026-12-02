@@ -83,7 +83,15 @@ function LoginForm() {
     <div className="ps-auth">
       <div className="ps-auth-card">
         <div className="ps-auth-head">
-          <div className="ps-logo ps-logo--lg">P</div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/favicon.ico"
+            alt="Psync"
+            width={56}
+            height={56}
+            className="ps-logo ps-logo--lg"
+            style={{ objectFit: "contain", borderRadius: 16, background: "transparent", boxShadow: "none" }}
+          />
           <h1 className="ps-auth-title">Sign in to Psync</h1>
           <p className="ps-auth-sub">Members, payments and attendance in one place.</p>
         </div>

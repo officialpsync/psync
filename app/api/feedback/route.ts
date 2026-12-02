@@ -181,7 +181,8 @@ export async function POST(req: NextRequest) {
       const id = typeof body.id === "string" ? body.id.trim() : "";
       const nextStatus = typeof body.status === "string" ? body.status.trim() : "";
       const resolutionNote =
-        typeof body.resolutionNote === "string" ? body.resolutionNote.trim() : undefined;
+        typeof body.resolutionNote === "string" ? body.resolutionNote.trim().slice(0, 1000) : undefined;
+      const notifyChat = body.notifyChat === true;
 
       if (!id) return fail(400, "Feedback id is required.");
       if (!VALID_STATUSES.has(nextStatus as FeedbackStatus)) {
@@ -189,8 +190,8 @@ export async function POST(req: NextRequest) {
       }
 
       const existing = await loadOrgFeedback(db, orgId);
-      const idx = existing.findIndex((item) => item.id === id);
-      if (idx === -1) return fail(404, "Feedback entry not found.");
+      const targetEntry = existing.find((item) => item.id === id);
+      if (!targetEntry) return fail(404, "Feedback entry not found.");
 
       const statusTyped = nextStatus as FeedbackStatus;
       const updated = existing.map((item) =>
@@ -199,12 +200,37 @@ export async function POST(req: NextRequest) {
               ...item,
               status: statusTyped,
               resolved_at: statusTyped === "resolved" ? new Date().toISOString() : undefined,
-              ...(resolutionNote !== undefined ? { resolution_note: resolutionNote } : {}),
+              ...(resolutionNote !== undefined
+                ? { resolution_note: resolutionNote || undefined }
+                : {}),
             }
           : item
       );
 
       await saveOrgFeedback(db, orgId, updated, userId);
+
+      if (notifyChat && resolutionNote && targetEntry.member_id) {
+        try {
+          const [orgRes, conv] = await Promise.all([
+            db.from("organizations").select("name").eq("id", orgId).maybeSingle(),
+            ensureChatConversation(db, orgId, targetEntry.member_id),
+          ]);
+          const orgName = orgRes.data?.name || "Our Gym";
+          if (conv?.id) {
+            await db.from("chat_messages").insert({
+              conversation_id: conv.id,
+              org_id: orgId,
+              sender_type: "staff",
+              sender_id: userId,
+              sender_name: orgName,
+              body: `Feedback update (${statusTyped.replace("_", " ")}): ${resolutionNote}`,
+            });
+          }
+        } catch {
+          // Best-effort chat notification
+        }
+      }
+
       return ok({ ok: true, feedbackList: updated });
     }
 

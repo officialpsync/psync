@@ -46,21 +46,44 @@ async function resolveCanonicalOwnerUserId(
     .maybeSingle();
 
   if (existingPref?.user_id) return existingPref.user_id;
-  if (preferredUserId) return preferredUserId;
 
   const { data: roleRows } = await db
     .from("user_roles")
     .select("user_id, staff_role, role")
     .eq("org_id", orgId)
-    .limit(10);
+    .limit(20);
 
+  const candidates: string[] = [];
   if (Array.isArray(roleRows) && roleRows.length > 0) {
-    const owner =
-      roleRows.find((r) => r.staff_role === "owner" || r.role === "owner") || roleRows[0];
-    if (owner?.user_id) return owner.user_id;
+    const owner = roleRows.find((r) => r.staff_role === "owner" || r.role === "owner");
+    if (owner?.user_id) candidates.push(owner.user_id);
+    for (const r of roleRows) {
+      if (r?.user_id && !candidates.includes(r.user_id)) candidates.push(r.user_id);
+    }
+  }
+  if (preferredUserId && !candidates.includes(preferredUserId)) {
+    candidates.push(preferredUserId);
   }
 
-  return null;
+  // Prefer a user_id that does not already hold this scope in a different org
+  const primaryScope = scopes[0];
+  if (primaryScope && candidates.length > 1) {
+    const { data: conflicting } = await db
+      .from("ps_layout_prefs")
+      .select("user_id, org_id")
+      .eq("scope", primaryScope)
+      .in("user_id", candidates);
+
+    const takenElsewhere = new Set(
+      (conflicting || [])
+        .filter((row) => row.org_id !== orgId)
+        .map((row) => row.user_id)
+    );
+    const cleanCandidate = candidates.find((uid) => !takenElsewhere.has(uid));
+    if (cleanCandidate) return cleanCandidate;
+  }
+
+  return candidates[0] || null;
 }
 
 function mergeById<T extends { id?: string }>(rows: PrefRow[], sortKey: "created_at"): T[] {
@@ -97,39 +120,52 @@ async function saveCanonicalOrgScope<T>(
 
   if (selErr) throw selErr;
 
-  const canonicalUserId =
-    existingRows?.[0]?.user_id ||
-    (await resolveCanonicalOwnerUserId(db, orgId, preferredUserId, [scope])) ||
-    preferredUserId;
+  const canonicalRow = existingRows?.[0];
+  if (canonicalRow?.id) {
+    const { error: updateErr } = await db
+      .from("ps_layout_prefs")
+      .update({
+        value,
+        updated_at: now,
+      })
+      .eq("id", canonicalRow.id);
+    if (updateErr) throw updateErr;
+  } else {
+    const canonicalUserId =
+      (await resolveCanonicalOwnerUserId(db, orgId, preferredUserId, [scope])) ||
+      preferredUserId;
 
-  if (!canonicalUserId) {
-    throw new Error("No staff user found for organization to store feedback.");
+    if (!canonicalUserId) {
+      throw new Error("No staff user found for organization to store feedback.");
+    }
+
+    const { error: upsertErr } = await db.from("ps_layout_prefs").upsert(
+      {
+        org_id: orgId,
+        user_id: canonicalUserId,
+        scope,
+        value,
+        updated_at: now,
+      },
+      { onConflict: "user_id,scope" }
+    );
+    if (upsertErr) throw upsertErr;
   }
 
-  const { error: upsertErr } = await db.from("ps_layout_prefs").upsert(
-    {
-      org_id: orgId,
-      user_id: canonicalUserId,
-      scope,
-      value,
-      updated_at: now,
-    },
-    { onConflict: "user_id,scope" }
-  );
-  if (upsertErr) throw upsertErr;
-
   // Keep any legacy per-staff duplicate rows aligned to avoid stale reads
-  const extraUserIds = (existingRows || [])
-    .map((r) => r.user_id)
-    .filter((uid): uid is string => Boolean(uid) && uid !== canonicalUserId);
+  const keepUserId = canonicalRow?.user_id;
+  const extraIds = (existingRows || [])
+    .slice(1)
+    .map((r) => r.id)
+    .filter((id): id is string => Boolean(id));
 
-  if (extraUserIds.length > 0) {
+  if (extraIds.length > 0 && keepUserId) {
     await db
       .from("ps_layout_prefs")
       .delete()
       .eq("org_id", orgId)
       .eq("scope", scope)
-      .in("user_id", extraUserIds);
+      .in("id", extraIds);
   }
 }
 

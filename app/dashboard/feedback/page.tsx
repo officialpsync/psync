@@ -33,6 +33,7 @@ import {
   type FeedbackRequest,
   type FeedbackStatus,
 } from "@/lib/feedback";
+import { createClient } from "@/lib/supabase";
 import { useRole } from "../components/useRole";
 import { DesignStyles } from "../components/DesignSystem";
 import { Sheet } from "../components/Sheet";
@@ -103,13 +104,6 @@ const CHANNEL_LABELS: Record<FeedbackChannel, string> = {
   app_notification: "App Alert",
 };
 
-function makeToken(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID().replace(/-/g, "");
-  }
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
-}
-
 function getOrigin(): string {
   if (typeof window !== "undefined") return window.location.origin;
   return "";
@@ -162,6 +156,12 @@ export default function MemberFeedbackPage() {
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
+  // Reply / Resolution Note State
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [notifyChatOnNote, setNotifyChatOnNote] = useState(true);
+  const [savingNote, setSavingNote] = useState(false);
+
   // Responses Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [ratingFilter, setRatingFilter] = useState<string>("all");
@@ -201,17 +201,41 @@ export default function MemberFeedbackPage() {
   );
 
   useEffect(() => {
-    loadFeedback(false);
+    const t = setTimeout(() => {
+      void loadFeedback(false);
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadFeedback]);
 
   useEffect(() => {
     if (!roleData.org_id) return;
-    const interval = setInterval(() => loadFeedback(true), 12000);
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`feedback-sync-${roleData.org_id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "ps_layout_prefs",
+          filter: `org_id=eq.${roleData.org_id}`,
+        },
+        (payload) => {
+          const scope = (payload.new as { scope?: string } | null)?.scope;
+          if (!scope || scope === "member_feedback" || scope === "feedback_requests") {
+            loadFeedback(true);
+          }
+        }
+      )
+      .subscribe();
+
+    const interval = setInterval(() => loadFeedback(true), 6000);
     const onFocus = () => loadFeedback(true);
     window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(interval);
       window.removeEventListener("focus", onFocus);
+      supabase.removeChannel(channel);
     };
   }, [roleData.org_id, loadFeedback]);
 
@@ -302,8 +326,12 @@ export default function MemberFeedbackPage() {
     }
   };
 
-  // Toggle Status (Open / Under Review / Resolved)
-  const handleUpdateStatus = async (id: string, newStatus: FeedbackStatus) => {
+  // Toggle Status (Open / Under Review / Resolved) & Optional Resolution Note
+  const handleUpdateStatus = async (
+    id: string,
+    newStatus: FeedbackStatus,
+    options?: { resolutionNote?: string; notifyChat?: boolean }
+  ) => {
     if (!roleData.org_id) return;
 
     const prevList = feedbackList;
@@ -313,6 +341,9 @@ export default function MemberFeedbackPage() {
             ...item,
             status: newStatus,
             resolved_at: newStatus === "resolved" ? new Date().toISOString() : undefined,
+            ...(options?.resolutionNote !== undefined
+              ? { resolution_note: options.resolutionNote.trim() || undefined }
+              : {}),
           }
         : item
     );
@@ -326,6 +357,10 @@ export default function MemberFeedbackPage() {
           action: "update_status",
           id,
           status: newStatus,
+          ...(options?.resolutionNote !== undefined
+            ? { resolutionNote: options.resolutionNote }
+            : {}),
+          ...(options?.notifyChat ? { notifyChat: true } : {}),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -335,11 +370,31 @@ export default function MemberFeedbackPage() {
       if (Array.isArray(data.feedbackList)) {
         setFeedbackList(data.feedbackList as FeedbackEntry[]);
       }
-      show(`Feedback marked as ${newStatus.replace("_", " ")}`, "success");
+      show(
+        options?.resolutionNote !== undefined
+          ? "Gym note saved & synced to member app"
+          : `Feedback marked as ${newStatus.replace("_", " ")}`,
+        "success"
+      );
+      return true;
     } catch (err) {
       console.error("Error updating feedback status:", err);
       setFeedbackList(prevList);
       show("Failed to update status", "error");
+      return false;
+    }
+  };
+
+  const handleSaveNote = async (entry: FeedbackEntry, nextStatus: FeedbackStatus) => {
+    setSavingNote(true);
+    const okSaved = await handleUpdateStatus(entry.id, nextStatus, {
+      resolutionNote: noteDraft,
+      notifyChat: notifyChatOnNote && Boolean(noteDraft.trim()),
+    });
+    setSavingNote(false);
+    if (okSaved) {
+      setEditingNoteId(null);
+      setNoteDraft("");
     }
   };
 
@@ -1192,7 +1247,119 @@ export default function MemberFeedbackPage() {
                     &ldquo;{entry.comments}&rdquo;
                   </p>
 
+                  {entry.resolution_note && editingNoteId !== entry.id && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: "9px 12px",
+                        borderRadius: 9,
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                        fontSize: 12.5,
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, color: "var(--text-secondary)", marginRight: 6 }}>
+                        Gym Note (synced to app):
+                      </span>
+                      <span>{entry.resolution_note}</span>
+                    </div>
+                  )}
+
+                  {editingNoteId === entry.id && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: 12,
+                        borderRadius: 10,
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      <textarea
+                        rows={2}
+                        placeholder="Write a reply or resolution note visible in the member's app..."
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        style={{
+                          width: "100%",
+                          padding: "8px 10px",
+                          borderRadius: 8,
+                          border: "1px solid var(--border)",
+                          background: "var(--surface)",
+                          color: "var(--text-primary)",
+                          fontSize: 13,
+                          lineHeight: 1.45,
+                          outline: "none",
+                          resize: "vertical",
+                          boxSizing: "border-box",
+                        }}
+                      />
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={notifyChatOnNote}
+                            onChange={(e) => setNotifyChatOnNote(e.target.checked)}
+                          />
+                          <span>Also send reply in In-Gym Chat</span>
+                        </label>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="ps-btn ps-btn--secondary ps-btn--sm"
+                            onClick={() => {
+                              setEditingNoteId(null);
+                              setNoteDraft("");
+                            }}
+                            disabled={savingNote}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="ps-btn ps-btn--secondary ps-btn--sm"
+                            onClick={() => handleSaveNote(entry, entry.status)}
+                            disabled={savingNote}
+                          >
+                            Save Note
+                          </button>
+                          {entry.status !== "resolved" && (
+                            <button
+                              type="button"
+                              className="ps-btn ps-btn--primary ps-btn--sm"
+                              onClick={() => handleSaveNote(entry, "resolved")}
+                              disabled={savingNote}
+                            >
+                              <Check size={13} />
+                              <span>Save &amp; Resolve</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="ps-btn ps-btn--secondary ps-btn--sm"
+                      onClick={() => {
+                        if (editingNoteId === entry.id) {
+                          setEditingNoteId(null);
+                          setNoteDraft("");
+                        } else {
+                          setEditingNoteId(entry.id);
+                          setNoteDraft(entry.resolution_note || "");
+                        }
+                      }}
+                    >
+                      <MessageSquare size={13} />
+                      <span>{entry.resolution_note ? "Edit Note" : "Reply / Note"}</span>
+                    </button>
                     {entry.status === "open" && (
                       <button
                         type="button"
