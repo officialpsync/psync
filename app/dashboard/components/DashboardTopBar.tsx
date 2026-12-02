@@ -4,12 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  Bell, Power, Sun, Moon, SlidersHorizontal, LayoutGrid, Check,
+  Sun, Moon, SlidersHorizontal, LayoutGrid, Check,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase";
 import { MemberActivityFeed } from "./MemberActivityFeed";
-
-const supabase = createClient();
 
 export type SheetTab = "widgets" | "today" | "mtd" | "actions" | "display";
 export function useOverviewControls() {
@@ -60,7 +57,6 @@ export function DashboardTopBar({
   onOpenCustomize,
   hiddenWidgetsCount = 0,
 }: DashboardTopBarProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const [currentTime, setCurrentTime] = useState<string>("");
 
@@ -80,16 +76,6 @@ export function DashboardTopBar({
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
   }, []);
-
-  async function handleSignOut() {
-    try {
-      await supabase.auth.signOut();
-    } catch (err) {
-      console.error("Sign out error:", err);
-    }
-    router.replace("/login");
-    router.refresh();
-  }
 
   // Display user's display name in greeting
   const displayName = userName.trim();
@@ -145,17 +131,6 @@ export function DashboardTopBar({
           </div>
           <span className="db-topbar-online" title="Online" />
         </Link>
-
-        {/* Sign Out / Power Button */}
-        <button
-          type="button"
-          className="db-topbar-iconbtn db-topbar-power"
-          onClick={handleSignOut}
-          title="Sign out of dashboard"
-          aria-label="Sign out"
-        >
-          <Power size={18} strokeWidth={2} />
-        </button>
 
         {/* Theme toggle (global) */}
         {onToggleTheme && (
@@ -214,9 +189,9 @@ const TOPBAR_CSS = `
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 58px;
-  height: 58px;
-  padding: 0 20px;
+  min-height: 50px;
+  height: 50px;
+  padding: 0 18px;
   background: var(--surface, #ffffff);
   border: 1px solid var(--separator, #e5e7eb);
   border-radius: 14px;
@@ -271,7 +246,7 @@ const TOPBAR_CSS = `
   z-index: 2;
 }
 
-.db-topbar-shell { padding: 14px 18px 0; width: 100%; max-width: 1680px; margin-inline: auto; container-type: inline-size; }
+.db-topbar-shell { padding: 10px 18px 0; width: 100%; max-width: 1680px; margin-inline: auto; container-type: inline-size; }
 @media (min-width: 900px) { .db-topbar-region { margin-left: var(--sb-w, 72px); } }
 .db-topbar .db-count { padding: 1px 4px; border-radius: 99px; background: var(--accent); color: white; font-size: 10px; }
 @media (max-width: 899px) {
@@ -309,11 +284,6 @@ const TOPBAR_CSS = `
 .db-topbar-iconbtn--active {
   background: var(--accent, #0a84ff) !important;
   color: #ffffff !important;
-}
-
-.db-topbar-power:hover {
-  color: #ef4444 !important;
-  background: rgba(239, 68, 68, 0.08) !important;
 }
 
 .db-topbar-pill {

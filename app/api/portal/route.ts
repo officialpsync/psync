@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
+import { getMemberFeedbackBundle } from "@/lib/server/feedback";
 import { resolvePortalMember } from "@/lib/server/portalMember";
 
 const CORS_HEADERS = {
@@ -216,6 +217,14 @@ export async function GET(req: NextRequest) {
       // Chat tables might not be migrated yet
     }
 
+    let pendingFeedbackCount = 0;
+    try {
+      const fbBundle = await getMemberFeedbackBundle(db, orgId, targetId);
+      pendingFeedbackCount = fbBundle.pendingRequests.length;
+    } catch {
+      // Non-fatal
+    }
+
     return NextResponse.json(
       {
         member,
@@ -230,6 +239,7 @@ export async function GET(req: NextRequest) {
         gymOccupancy,
         chatUnreadCount,
         chatConversationId,
+        pendingFeedbackCount,
         onboarding: onboardingForm || {
           status: member.onboarding_status || "unassigned",
           token: member.onboarding_token || null,

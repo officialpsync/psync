@@ -61,6 +61,7 @@ function PortalApp() {
   const [activeTab, setActiveTab] = useState<PortalTab>("pass");
   const [loading, setLoading] = useState(true);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   // Load all member-related data
   const loadMemberData = useCallback(async (m: PortalMember) => {
@@ -205,7 +206,21 @@ function PortalApp() {
     loadMemberData(m).finally(() => setLoading(false));
   }
 
-  function handleLogout() {
+  useEffect(() => {
+    if (!logoutConfirmOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLogoutConfirmOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [logoutConfirmOpen]);
+
+  function requestLogout() {
+    setLogoutConfirmOpen(true);
+  }
+
+  function confirmLogout() {
+    setLogoutConfirmOpen(false);
     clearCachedMemberId();
     setMember(null);
     setMembership(null);
@@ -237,7 +252,7 @@ function PortalApp() {
           member={member}
           gymOccupancy={activeTab === "pass" ? gymOccupancy : null}
           onOpenQR={() => setQrModalOpen(true)}
-          onLogout={handleLogout}
+          onLogout={requestLogout}
         />
 
         {/* Scrollable Tab Content */}
@@ -273,7 +288,7 @@ function PortalApp() {
               membership={membership}
               attendance={attendance}
               payments={payments}
-              onLogout={handleLogout}
+              onLogout={requestLogout}
             />
           )}
         </main>
@@ -294,6 +309,79 @@ function PortalApp() {
             branchName={member.branches?.name}
             onClose={() => setQrModalOpen(false)}
           />
+        )}
+
+        {/* Log out confirmation modal */}
+        {logoutConfirmOpen && (
+          <div
+            className="portal-modal-backdrop"
+            onClick={() => setLogoutConfirmOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="portal-logout-title"
+          >
+            <div
+              className="portal-modal-card"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "var(--surface, #ffffff)",
+                border: "1px solid var(--border)",
+                padding: "24px 22px 20px",
+              }}
+            >
+              <div
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 16,
+                  background: "var(--fill)",
+                  border: "1px solid var(--border)",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/favicon.ico" alt="Psync" width={34} height={34} style={{ display: "block", borderRadius: 8 }} />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <h2
+                  id="portal-logout-title"
+                  style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "var(--text-primary)" }}
+                >
+                  Log out
+                </h2>
+                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.45, color: "var(--text-secondary)" }}>
+                  Do you want to log out of Psync and switch member account?
+                </p>
+              </div>
+
+              <div style={{ display: "flex", gap: 10, width: "100%", marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="ps-btn ps-btn--secondary"
+                  onClick={() => setLogoutConfirmOpen(false)}
+                  style={{ flex: 1, height: 42, borderRadius: 12 }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="ps-btn"
+                  onClick={confirmLogout}
+                  style={{
+                    flex: 1,
+                    height: 42,
+                    borderRadius: 12,
+                    background: "var(--red-fill, #ff3b30)",
+                    color: "#ffffff",
+                  }}
+                >
+                  Log out
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

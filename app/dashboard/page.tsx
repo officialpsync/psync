@@ -1044,9 +1044,11 @@ export default function DashboardPage() {
                       className={clsx("db-period-btn", expiringDays === d && "active")}
                       onClick={() => setExpiringDays(d)}
                       aria-pressed={expiringDays === d}
+                      aria-label={`Next ${d} days`}
+                      title={`Next ${d} days`}
                       style={{ whiteSpace: "nowrap" }}
                     >
-                      {d} days
+                      {d}d
                     </button>
                   ))}
                 </div>
@@ -1439,11 +1441,8 @@ export default function DashboardPage() {
 /* Overview: same 18px gutter as Members and Leads, full width, and a denser layout so more fits on one screen.
    NOTE: no backticks inside this CSS. */
 const OV_CSS = `
-.ps-page.ov { max-width: none !important; margin: 0 !important; padding: 18px !important; }
-.db.ov { max-width: none; }
-@media (min-width: 1920px) {
-  .ps-page.ov { max-width: 1680px !important; margin: 0 auto !important; }
-}
+.ps-page.ov { max-width: 1680px !important; margin: 0 auto !important; padding: 10px 18px 12px !important; }
+.db.ov { max-width: 1680px; }
 
 .ov .db-header { align-items: center; margin-bottom: 12px; gap: 12px; }
 .ov .db-kicker { font-size: 11.5px; margin-bottom: 2px; }
@@ -1522,18 +1521,18 @@ const OV_CSS = `
 .ov .db-period-btn {
   background: transparent;
   border: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 550;
   color: var(--text-secondary);
-  padding: 4px 12px;
+  padding: 3px 9px;
   border-radius: 999px;
   cursor: pointer;
   transition: all 140ms ease;
   line-height: 1.3;
 }
 .ov .db-period-toggle--compact .db-period-btn {
-  padding: 3px 9px;
-  font-size: 11.5px;
+  padding: 2px 7px;
+  font-size: 11px;
 }
 .ov .db-period-btn:hover {
   color: var(--text-primary);
@@ -1555,7 +1554,7 @@ html.dark .ov .db-period-btn.active {
 .ov .db-updates-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 @media (max-width: 680px) {
   .ov .db-updates-grid {
@@ -1570,14 +1569,17 @@ html.dark .ov .db-period-btn.active {
 .ov .db-update-cell {
   display: flex;
   flex-direction: column;
-  padding: 11px 13px;
-  border-radius: 14px;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: var(--surface-2, #f5f5f7);
   border: 1px solid var(--border);
   text-decoration: none;
   color: inherit;
   transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
-  min-height: 102px;
+  min-height: clamp(74px, 10dvh, 94px);
 }
 .ov .db-update-cell:hover {
   transform: translateY(-1.5px);
@@ -1588,12 +1590,12 @@ html.dark .ov .db-period-btn.active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .ov .db-update-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
   display: grid;
   place-items: center;
   background: var(--t-dim, rgba(10, 102, 214, 0.1));
@@ -1610,7 +1612,7 @@ html.dark .ov .db-period-btn.active {
   color: var(--accent);
 }
 .ov .db-update-val {
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -1618,16 +1620,16 @@ html.dark .ov .db-period-btn.active {
   line-height: 1.15;
 }
 .ov .db-update-lbl {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-primary);
-  margin-top: 4px;
+  margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ov .db-update-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-tertiary);
   margin-top: 1px;
   white-space: nowrap;
@@ -1751,37 +1753,37 @@ html.dark .ov .db-period-btn.active {
 
 .db-ring--hero, .ov .db-ring--hero {
   transform: none !important;
-  width: 152px !important;
-  height: 152px !important;
+  width: clamp(114px, 15dvh, 142px) !important;
+  height: clamp(114px, 15dvh, 142px) !important;
   flex-shrink: 0;
-  margin: 4px auto;
+  margin: 0 auto;
   position: relative;
 }
 .db-ring--hero .db-ring-value {
-  font-size: 38px;
+  font-size: clamp(28px, 3.8dvh, 36px);
   font-weight: 800;
   letter-spacing: -0.03em;
   color: #ffffff;
   line-height: 1;
 }
 .db-ring--hero .db-ring-caption {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.88);
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .ov .db-hero-body, .db-hero-body--vertical {
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 12px;
+  gap: 8px;
   position: relative;
   flex: 1;
   text-align: center;
-  padding: 6px 0 2px;
+  padding: 0;
 }
 .ov .db-hero.db-span-4 .db-hero-body {
   justify-content: center !important;
@@ -1924,21 +1926,25 @@ html.dark .db-checkin-menu-item {
   margin: 4px 6px;
 }
 
-.ov .dz-grid { gap: 12px; margin-bottom: 0; }
-.ov .dz-editbar { margin-bottom: 12px; }
+.ov .dz-grid { gap: 10px; margin-bottom: 0; }
+.ov .dz-editbar { margin-bottom: 10px; }
 
-.ov .db-pad { padding: 14px 16px; }
-.ov .db-card-head { margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ov .db-pad { padding: 12px 14px; }
+.ov .db-card-head { margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ov .db-card-head--nowrap { flex-wrap: nowrap !important; }
-.ov .db-card-title { font-size: 15px; }
-.ov .db-chart { height: 200px; }
-.ov .db-chart--sm { height: 170px; }
+.ov .db-card-title { font-size: 14.5px; }
+.ov .db-card-sub { font-size: 11.5px; margin-top: 1px; }
+.ov .db-chart { height: clamp(172px, 24dvh, 224px); }
+.ov .db-chart--sm { height: clamp(150px, 20dvh, 190px); }
 
-.ov .db-hero { padding: 18px 16px 16px; gap: 12px; }
+.ov .db-hero { padding: 12px 14px; gap: 8px; }
+.ov .db-hero-btn { height: 36px; font-size: 13.5px; }
 .ov .db-ring { transform: scale(0.86); transform-origin: center; }
-.ov .db-ring--hero { transform: none !important; width: 152px !important; height: 152px !important; flex-shrink: 0; }
+.ov .db-ring--hero { transform: none !important; width: clamp(114px, 15dvh, 142px) !important; height: clamp(114px, 15dvh, 142px) !important; flex-shrink: 0; }
 
-.ov .db-row { min-height: 44px; padding: 6px 8px; gap: 10px; }
+.ov .db-row { min-height: clamp(36px, 4.6dvh, 43px); padding: 4px 8px; gap: 10px; }
+.ov .db-row-title { font-size: 13px; }
+.ov .db-row-sub { font-size: 11.5px; }
 .ov .db-rows { gap: 0; }
 
 .ov .dz-strip { padding: 0; }
@@ -1961,6 +1967,9 @@ html.dark .db-checkin-menu-item {
   .ov .dz-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov .db-pad { padding: 12px 14px; }
   .ov .db-chart { height: 180px; }
+  .ov .db-row { min-height: 44px; padding: 6px 8px; }
+  .ov .db-update-cell { min-height: 92px; padding: 10px 12px; }
+  .ov .db-ring--hero { width: 140px !important; height: 140px !important; }
 }
 @media (max-width: 360px) {
   .ov .dz-cells { grid-template-columns: minmax(0, 1fr); }

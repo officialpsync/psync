@@ -19,7 +19,7 @@ export type FeedbackEntry = {
   created_at: string;
   resolved_at?: string;
   resolution_note?: string;
-  source?: "staff_log" | "member_request";
+  source?: "staff_log" | "member_request" | "member_app";
   request_id?: string;
 };
 

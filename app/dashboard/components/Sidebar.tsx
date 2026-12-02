@@ -91,7 +91,7 @@ const PAYMENTS: NavItem   = { href: "/dashboard/payments", label: "Payments", ic
 const PLANS: NavItem      = { href: "/dashboard/membership-plans", label: "Membership plans", icon: Ticket, permKey: "membership_plans" };
 const RENEWALS: NavItem   = PENDING_BALANCE;
 const REPORTS: NavItem    = { href: "/dashboard/reports", label: "Reports", icon: BarChart2, permKey: "reports" };
-const FINANCE_REPORTS_SETTINGS: NavItem = { href: "/dashboard/finance/reports-and-settings", label: "Reports & settings", icon: SlidersHorizontal, permKey: "reports" };
+const FINANCE_REPORTS_SETTINGS: NavItem = { href: "/dashboard/finance/reports-and-settings", label: "Settings", icon: SlidersHorizontal, permKey: "reports" };
 const SETTINGS: NavItem   = { href: "/dashboard/settings", label: "Settings", icon: Settings, permKey: "settings" };
 const MEMBERSHIP: NavItem = { href: "/dashboard/membership", label: "Subscription", icon: Crown };
 
@@ -107,7 +107,7 @@ const FEEDBACK: NavItem = { href: "/dashboard/feedback", label: "Feedback", icon
 // Enquiry & Support
 const ENQUIRY: NavItem = { href: "/dashboard/enquiry", label: "Support desk", icon: LifeBuoy };
 
-const BILLING: NavGroup   = { key: "billing", label: "Billing", children: [PAYMENTS, PLANS] };
+const BILLING: NavGroup   = { key: "billing", label: "Billing", children: [PAYMENTS] };
 
 type NavSection = { title: string; icon: LucideIcon; entries: NavEntry[] };
 
@@ -478,6 +478,8 @@ function AppNav() {
   const role = useRole();
   const sb = useAutoSidebar();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { editing, setTab, toggleEditing } = useOverviewControls();
   const [hiddenCount, setHiddenCount] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -588,8 +590,20 @@ function AppNav() {
     };
   }, [role]);
 
-  async function signOut() {
-    await supabase.auth.signOut();
+  function requestSignOut() {
+    setMoreOpen(false);
+    setSignOutOpen(true);
+  }
+
+  async function confirmSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error("Sign out error:", err);
+    }
+    setSignOutOpen(false);
     router.replace("/login");
     router.refresh();
   }
@@ -819,7 +833,7 @@ function AppNav() {
               >
                 {isDark ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
               </button>
-              <button type="button" className="db-sb-iconbtn db-sb-fade" onClick={signOut} aria-label="Sign out" title="Sign out">
+              <button type="button" className="db-sb-iconbtn db-sb-fade" onClick={requestSignOut} aria-label="Sign out" title="Sign out">
                 <LogOut size={16} aria-hidden />
               </button>
             </div>
@@ -879,13 +893,62 @@ function AppNav() {
                 </button>
               </li>
               <li>
-                <button type="button" className="db-sb-row db-sb-row--danger" onClick={signOut}>
+                <button type="button" className="db-sb-row db-sb-row--danger" onClick={requestSignOut}>
                   <LogOut size={20} aria-hidden />
                   <span>Sign out</span>
                 </button>
               </li>
             </ul>
           </div>
+        </div>
+      </Sheet>
+      <Sheet
+        open={signOutOpen}
+        onClose={() => { if (!signingOut) setSignOutOpen(false); }}
+        title="Sign out"
+        description="Do you want to sign out?"
+        width={400}
+        footer={
+          <>
+            <button
+              type="button"
+              className="ps-btn ps-btn--secondary"
+              disabled={signingOut}
+              onClick={() => setSignOutOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ps-btn"
+              disabled={signingOut}
+              onClick={confirmSignOut}
+              style={{ background: "var(--red-fill, #ff3b30)", color: "#ffffff" }}
+            >
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "4px 0" }}>
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 14,
+              background: "var(--fill)",
+              border: "1px solid var(--border)",
+              display: "grid",
+              placeItems: "center",
+              flexShrink: 0,
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/favicon.ico" alt="Psync" width={32} height={32} style={{ display: "block", borderRadius: 8 }} />
+          </div>
+          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "var(--text-secondary)" }}>
+            You&apos;ll need to sign in again to access your Psync gym dashboard.
+          </p>
         </div>
       </Sheet>
       <div className="db-topbar-region">

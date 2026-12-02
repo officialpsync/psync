@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -22,7 +22,6 @@ import {
   User,
   Users,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase";
 import {
   buildFeedbackMessage,
   FEEDBACK_CATEGORIES,
@@ -31,7 +30,6 @@ import {
   type FeedbackCategory,
   type FeedbackChannel,
   type FeedbackEntry,
-  type FeedbackRecipient,
   type FeedbackRequest,
   type FeedbackStatus,
 } from "@/lib/feedback";
@@ -39,8 +37,6 @@ import { useRole } from "../components/useRole";
 import { DesignStyles } from "../components/DesignSystem";
 import { Sheet } from "../components/Sheet";
 import { Avatar, Skeleton, useToast } from "../components/ui";
-
-const supabase = createClient();
 
 type MemberOption = {
   id: string;
@@ -176,107 +172,52 @@ export default function MemberFeedbackPage() {
   const [requestSearch, setRequestSearch] = useState("");
   const [requestAudienceFilter, setRequestAudienceFilter] = useState<"any" | FeedbackAudienceType>("any");
 
-  useEffect(() => {
-    if (!roleData.org_id) return;
-    let active = true;
-
-    async function loadData() {
+  const loadFeedback = useCallback(
+    async (silent = false) => {
+      if (!roleData.org_id) return;
+      if (!silent) setLoading(true);
       try {
-        const [
-          { data: orgData },
-          { data: membersData },
-          { data: feedbackPref },
-          { data: requestsPref },
-        ] = await Promise.all([
-          supabase.from("organizations").select("name").eq("id", roleData.org_id).maybeSingle(),
-          supabase
-            .from("members")
-            .select("id, full_name, phone, whatsapp_number, status")
-            .eq("org_id", roleData.org_id)
-            .order("full_name"),
-          supabase
-            .from("ps_layout_prefs")
-            .select("value")
-            .eq("org_id", roleData.org_id)
-            .eq("scope", "member_feedback")
-            .order("updated_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from("ps_layout_prefs")
-            .select("value")
-            .eq("org_id", roleData.org_id)
-            .eq("scope", "feedback_requests")
-            .order("updated_at", { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-        ]);
-
-        if (!active) return;
-        if (orgData?.name) setOrgName(orgData.name);
-        if (membersData) setMembers(membersData as MemberOption[]);
-        setFeedbackList(
-          feedbackPref?.value && Array.isArray(feedbackPref.value)
-            ? (feedbackPref.value as FeedbackEntry[])
-            : []
-        );
-        setRequests(
-          requestsPref?.value && Array.isArray(requestsPref.value)
-            ? (requestsPref.value as FeedbackRequest[])
-            : []
-        );
+        const res = await fetch("/api/feedback", { cache: "no-store" });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || "Failed to load feedback data");
+        }
+        if (typeof data.orgName === "string" && data.orgName.trim()) {
+          setOrgName(data.orgName.trim());
+        }
+        if (Array.isArray(data.members)) {
+          setMembers(data.members as MemberOption[]);
+        }
+        setFeedbackList(Array.isArray(data.feedbackList) ? (data.feedbackList as FeedbackEntry[]) : []);
+        setRequests(Array.isArray(data.requests) ? (data.requests as FeedbackRequest[]) : []);
       } catch (err) {
         console.error("Error loading feedback:", err);
-        if (active) show("Failed to load feedback data", "error");
+        if (!silent) show("Failed to load feedback data", "error");
       } finally {
-        if (active) setLoading(false);
+        if (!silent) setLoading(false);
       }
-    }
+    },
+    [roleData.org_id, show]
+  );
 
-    loadData();
+  useEffect(() => {
+    loadFeedback(false);
+  }, [loadFeedback]);
+
+  useEffect(() => {
+    if (!roleData.org_id) return;
+    const interval = setInterval(() => loadFeedback(true), 12000);
+    const onFocus = () => loadFeedback(true);
+    window.addEventListener("focus", onFocus);
     return () => {
-      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [roleData.org_id, show]);
+  }, [roleData.org_id, loadFeedback]);
 
   async function refreshAll() {
-    if (!roleData.org_id) return;
-    setLoading(true);
-    try {
-      const [{ data: feedbackPref }, { data: requestsPref }] = await Promise.all([
-        supabase
-          .from("ps_layout_prefs")
-          .select("value")
-          .eq("org_id", roleData.org_id)
-          .eq("scope", "member_feedback")
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("ps_layout_prefs")
-          .select("value")
-          .eq("org_id", roleData.org_id)
-          .eq("scope", "feedback_requests")
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-      setFeedbackList(
-        feedbackPref?.value && Array.isArray(feedbackPref.value)
-          ? (feedbackPref.value as FeedbackEntry[])
-          : []
-      );
-      setRequests(
-        requestsPref?.value && Array.isArray(requestsPref.value)
-          ? (requestsPref.value as FeedbackRequest[])
-          : []
-      );
-      show("Feedback synced", "success");
-    } catch {
-      show("Failed to refresh feedback", "error");
-    } finally {
-      setLoading(false);
-    }
+    await loadFeedback(false);
+    show("Feedback synced", "success");
   }
 
   // Members filtered for Seek Feedback picker
@@ -328,33 +269,26 @@ export default function MemberFeedbackPage() {
 
     setSavingLog(true);
     try {
-      const now = new Date().toISOString();
-      const newEntry: FeedbackEntry = {
-        id: `fb-${Date.now()}`,
-        member_id: targetMember.id,
-        member_name: targetMember.full_name,
-        rating,
-        category,
-        comments: comments.trim(),
-        status,
-        created_at: now,
-        source: "staff_log",
-      };
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "log_feedback",
+          memberId: targetMember.id,
+          rating,
+          category,
+          comments: comments.trim(),
+          status,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to save feedback");
+      }
 
-      const updated = [newEntry, ...feedbackList];
-      const { error } = await supabase.from("ps_layout_prefs").upsert(
-        {
-          org_id: roleData.org_id,
-          user_id: roleData.user_id,
-          scope: "member_feedback",
-          value: updated,
-          updated_at: now,
-        },
-        { onConflict: "user_id,scope" }
-      );
-      if (error) throw error;
-
-      setFeedbackList(updated);
+      if (Array.isArray(data.feedbackList)) {
+        setFeedbackList(data.feedbackList as FeedbackEntry[]);
+      }
       setLogOpen(false);
       setSelectedMemberId("");
       setComments("");
@@ -372,6 +306,7 @@ export default function MemberFeedbackPage() {
   const handleUpdateStatus = async (id: string, newStatus: FeedbackStatus) => {
     if (!roleData.org_id) return;
 
+    const prevList = feedbackList;
     const updated = feedbackList.map((item) =>
       item.id === id
         ? {
@@ -384,89 +319,29 @@ export default function MemberFeedbackPage() {
 
     setFeedbackList(updated);
     try {
-      const { error } = await supabase.from("ps_layout_prefs").upsert(
-        {
-          org_id: roleData.org_id,
-          user_id: roleData.user_id,
-          scope: "member_feedback",
-          value: updated,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,scope" }
-      );
-      if (error) throw error;
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_status",
+          id,
+          status: newStatus,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to update status");
+      }
+      if (Array.isArray(data.feedbackList)) {
+        setFeedbackList(data.feedbackList as FeedbackEntry[]);
+      }
       show(`Feedback marked as ${newStatus.replace("_", " ")}`, "success");
     } catch (err) {
       console.error("Error updating feedback status:", err);
+      setFeedbackList(prevList);
       show("Failed to update status", "error");
     }
   };
-
-  // Best-effort helper to send a chat message to a member
-  async function dispatchChatToRecipients(
-    recipients: FeedbackRecipient[],
-    title: string,
-    template: string
-  ): Promise<number> {
-    if (!roleData.org_id || !roleData.user_id || recipients.length === 0) return 0;
-
-    let sentCount = 0;
-    try {
-      const { data: existingConvs } = await supabase
-        .from("chat_conversations")
-        .select("id, member_id")
-        .eq("org_id", roleData.org_id)
-        .in(
-          "member_id",
-          recipients.map((r) => r.member_id)
-        );
-
-      const convMap = new Map<string, string>();
-      for (const c of existingConvs ?? []) {
-        convMap.set(c.member_id, c.id);
-      }
-
-      const missingMemberIds = recipients
-        .map((r) => r.member_id)
-        .filter((id) => !convMap.has(id));
-
-      if (missingMemberIds.length > 0) {
-        const { data: createdConvs } = await supabase
-          .from("chat_conversations")
-          .insert(missingMemberIds.map((member_id) => ({ org_id: roleData.org_id, member_id })))
-          .select("id, member_id");
-
-        for (const c of createdConvs ?? []) {
-          convMap.set(c.member_id, c.id);
-        }
-      }
-
-      const messageRows = recipients
-        .map((rec) => {
-          const conversation_id = convMap.get(rec.member_id);
-          if (!conversation_id) return null;
-          const link = portalFeedbackUrl(rec.token);
-          const body = `${title}\n\n${buildFeedbackMessage(template, rec.member_name, link, orgName)}`;
-          return {
-            conversation_id,
-            org_id: roleData.org_id,
-            sender_type: "staff",
-            sender_id: roleData.user_id,
-            sender_name: orgName,
-            body,
-          };
-        })
-        .filter((row): row is NonNullable<typeof row> => row !== null);
-
-      if (messageRows.length > 0) {
-        const { error } = await supabase.from("chat_messages").insert(messageRows);
-        if (!error) sentCount = messageRows.length;
-      }
-    } catch (err) {
-      console.warn("Chat feedback dispatch skipped:", err);
-    }
-    return sentCount;
-  }
 
   // Send feedback request to 1, multiple, active, or all members
   const handleSendFeedbackRequest = async (openSingleWhatsApp = false) => {
@@ -493,136 +368,31 @@ export default function MemberFeedbackPage() {
 
     setSendingRequest(true);
     try {
-      const now = new Date().toISOString();
-      const channels: FeedbackChannel[] = ["link"];
-      if (sendWhatsappLog) channels.push("whatsapp");
-      if (sendChat) channels.push("chat");
-      if (sendAppAlert) channels.push("app_notification");
-
-      const recipients: FeedbackRecipient[] = resolvedTargets.map((m) => ({
-        member_id: m.id,
-        member_name: m.full_name,
-        phone: m.phone,
-        whatsapp_number: m.whatsapp_number,
-        token: makeToken(),
-        status: "pending",
-        sent_at: now,
-      }));
-
-      const newRequest: FeedbackRequest = {
-        id: `fbreq-${Date.now()}`,
-        title: reqTitle.trim(),
-        message: reqMessage.trim(),
-        category: reqCategory,
-        audience_type: audienceType,
-        channels,
-        created_at: now,
-        created_by: roleData.user_id,
-        recipients,
-      };
-
-      const updatedRequests = [newRequest, ...requests];
-      const { error: reqErr } = await supabase.from("ps_layout_prefs").upsert(
-        {
-          org_id: roleData.org_id,
-          user_id: roleData.user_id,
-          scope: "feedback_requests",
-          value: updatedRequests,
-          updated_at: now,
-        },
-        { onConflict: "user_id,scope" }
-      );
-      if (reqErr) throw reqErr;
-
-      // Record WhatsApp dispatch logs if checked
-      if (sendWhatsappLog) {
-        const reachable = recipients.filter((r) => !!(r.whatsapp_number || r.phone));
-        if (reachable.length > 0) {
-          const { data: waPref } = await supabase
-            .from("ps_layout_prefs")
-            .select("value")
-            .eq("org_id", roleData.org_id)
-            .eq("scope", "wa_notification_logs")
-            .order("updated_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const existingLogs = Array.isArray(waPref?.value) ? waPref.value : [];
-          const newWaLogs = reachable.map((r) => ({
-            id: `wa-fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            recipient_name: r.member_name,
-            phone: r.whatsapp_number || r.phone || "",
-            member_id: r.member_id,
-            template_type: "custom",
-            message: buildFeedbackMessage(
-              newRequest.message,
-              r.member_name,
-              portalFeedbackUrl(r.token),
-              orgName
-            ),
-            status: "sent",
-            created_at: now,
-          }));
-
-          await supabase.from("ps_layout_prefs").upsert(
-            {
-              org_id: roleData.org_id,
-              user_id: roleData.user_id,
-              scope: "wa_notification_logs",
-              value: [...newWaLogs, ...existingLogs],
-              updated_at: now,
-            },
-            { onConflict: "user_id,scope" }
-          );
-        }
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_request",
+          title: reqTitle.trim(),
+          message: reqMessage.trim(),
+          category: reqCategory,
+          audienceType,
+          memberIds: resolvedTargets.map((m) => m.id),
+          sendChat,
+          sendWhatsappLog,
+          sendAppAlert,
+          origin: getOrigin(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || !data?.request) {
+        throw new Error(data?.error || "Failed to create feedback request");
       }
 
-      // Optionally dispatch via In-Gym Chat
-      let chatCount = 0;
-      if (sendChat) {
-        chatCount = await dispatchChatToRecipients(
-          recipients,
-          newRequest.title,
-          newRequest.message
-        );
-      }
-
-      // Optionally publish In-App Alert
-      if (sendAppAlert) {
-        const { data: appPref } = await supabase
-          .from("ps_layout_prefs")
-          .select("value")
-          .eq("org_id", roleData.org_id)
-          .eq("scope", "app_notifications")
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        const existingAlerts = Array.isArray(appPref?.value) ? appPref.value : [];
-        const appAlert = {
-          id: `app-fb-${Date.now()}`,
-          title: newRequest.title,
-          message: newRequest.message
-            .replace(/\{first_name\}|\{member_name\}/g, "there")
-            .replace(/\{gym_name\}/g, orgName),
-          priority: "info",
-          target_audience: audienceType === "active" ? "active" : "all",
-          created_at: now,
-          author_name: "Staff",
-          is_active: true,
-        };
-
-        await supabase.from("ps_layout_prefs").upsert(
-          {
-            org_id: roleData.org_id,
-            user_id: roleData.user_id,
-            scope: "app_notifications",
-            value: [appAlert, ...existingAlerts],
-            updated_at: now,
-          },
-          { onConflict: "user_id,scope" }
-        );
-      }
+      const newRequest = data.request as FeedbackRequest;
+      const updatedRequests = Array.isArray(data.requests)
+        ? (data.requests as FeedbackRequest[])
+        : [newRequest, ...requests];
 
       setRequests(updatedRequests);
       setSeekOpen(false);
@@ -631,6 +401,7 @@ export default function MemberFeedbackPage() {
       setRecipientFilter("all");
       setRecipientSearch("");
 
+      const recipients = newRequest.recipients || [];
       if (openSingleWhatsApp && recipients.length === 1) {
         const target = recipients[0];
         const href = formatWhatsAppHref(
@@ -645,6 +416,7 @@ export default function MemberFeedbackPage() {
         if (href) window.open(href, "_blank", "noopener,noreferrer");
       }
 
+      const chatCount = Number(data.chatCount) || 0;
       const chatNote = chatCount > 0 ? ` (${chatCount} sent to in-gym chat)` : "";
       show(
         `Feedback request created for ${recipients.length} member${recipients.length > 1 ? "s" : ""}${chatNote}`,
@@ -677,66 +449,60 @@ export default function MemberFeedbackPage() {
       return;
     }
 
-    const count = await dispatchChatToRecipients(
-      pendingRecipients,
-      `Reminder: ${req.title}`,
-      req.message
-    );
-    const now = new Date().toISOString();
-    const updated = requests.map((item) =>
-      item.id === req.id
-        ? {
-            ...item,
-            recipients: item.recipients.map((r) =>
-              r.status === "pending" ? { ...r, last_reminded_at: now } : r
-            ),
-          }
-        : item
-    );
-    setRequests(updated);
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "remind_pending",
+          requestId: req.id,
+          origin: getOrigin(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to send reminder");
+      }
 
-    if (roleData.org_id) {
-      await supabase.from("ps_layout_prefs").upsert(
-        {
-          org_id: roleData.org_id,
-          user_id: roleData.user_id,
-          scope: "feedback_requests",
-          value: updated,
-          updated_at: now,
-        },
-        { onConflict: "user_id,scope" }
+      if (Array.isArray(data.requests)) {
+        setRequests(data.requests as FeedbackRequest[]);
+      }
+      const count = Number(data.chatCount) || 0;
+      show(
+        count > 0
+          ? `Sent reminder to ${count} pending member${count > 1 ? "s" : ""} via chat`
+          : "Updated reminder timestamp; copy or open WhatsApp for pending members",
+        "success"
       );
+    } catch {
+      show("Failed to send reminder", "error");
     }
-
-    show(
-      count > 0
-        ? `Sent reminder to ${count} pending member${count > 1 ? "s" : ""} via chat`
-        : "Updated reminder timestamp; copy or open WhatsApp for pending members",
-      "success"
-    );
   };
 
   const handleDeleteRequest = async (id: string) => {
     if (!roleData.org_id) return;
+    const prev = requests;
     const updated = requests.filter((r) => r.id !== id);
     setRequests(updated);
     if (activeRequestId === id) setActiveRequestId(null);
     setDeleteConfirmId(null);
 
     try {
-      const { error } = await supabase.from("ps_layout_prefs").upsert(
-        {
-          org_id: roleData.org_id,
-          user_id: roleData.user_id,
-          scope: "feedback_requests",
-          value: updated,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,scope" }
-      );
-      if (error) throw error;
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_request", requestId: id }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Failed to remove request");
+      }
+      if (Array.isArray(data.requests)) {
+        setRequests(data.requests as FeedbackRequest[]);
+      }
       show("Feedback request removed", "success");
     } catch {
+      setRequests(prev);
       show("Failed to remove request", "error");
     }
   };
@@ -1361,7 +1127,11 @@ export default function MemberFeedbackPage() {
                           </span>
                           <span>·</span>
                           <span>
-                            {entry.source === "member_request" ? "Submitted via link" : "Logged by staff"}
+                            {entry.source === "member_app"
+                              ? "Submitted via app"
+                              : entry.source === "member_request"
+                                ? "Submitted via link"
+                                : "Logged by staff"}
                           </span>
                         </div>
                       </div>
