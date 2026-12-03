@@ -222,7 +222,7 @@ function NewTaskSheet({ leadId, orgId, staff, defaultAssignee, onClose, onCreate
               {(Object.keys(TASK_TYPE_LABELS) as TaskType[]).map((t) => <button key={t} type="button" className="zd-chip" data-on={type === t} onClick={() => setType(t)}>{TASK_TYPE_LABELS[t]}</button>)}
             </div>
           </div>
-          <div className="ps-field"><label className="ps-label">Due</label><input className="ps-input" type="datetime-local" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={{ colorScheme: "light" }} /></div>
+          <div className="ps-field"><label className="ps-label">Due</label><input className="ps-input" type="datetime-local" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></div>
           <div className="ps-field">
             <label className="ps-label">Assign to</label>
             <select className="ps-input" value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)}>
@@ -475,7 +475,7 @@ export default function LeadDetailPage() {
           {menuOpen && (
             <div className="zd-menu">
               {c?.canManageFields && <button type="button" onClick={() => { setMenuOpen(false); setFieldsOpen(true); }}><Settings2 size={14} /> Manage fields</button>}
-              <button type="button" style={{ color: "var(--red)" }} onClick={() => { setMenuOpen(false); deleteLead(); }}><Trash2 size={14} /> Delete lead</button>
+              <button type="button" data-danger="true" style={{ color: "var(--red)" }} onClick={() => { setMenuOpen(false); deleteLead(); }}><Trash2 size={14} /> Delete lead</button>
             </div>
           )}
           <button type="button" className="zl-ibtn" disabled={!prevId} onClick={() => prevId && router.push(`/dashboard/leads/${prevId}`)} aria-label="Previous lead"><ChevronLeft size={18} /></button>

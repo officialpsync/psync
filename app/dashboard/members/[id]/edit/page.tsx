@@ -310,7 +310,7 @@ export default function EditMemberPage() {
               </div>
               <label className="me-field">
                 <span className="me-label">Date of birth<Optional />{age !== null && <em className="me-inline">{age} years</em>}</span>
-                <input className="ps-input" type="date" value={date_of_birth} onChange={(e) => setDob(e.target.value)} style={{ colorScheme: "light" }} />
+                <input className="ps-input" type="date" value={date_of_birth} onChange={(e) => setDob(e.target.value)} />
               </label>
               {branches.length > 1 && (
                 <label className="me-field me-span-2">
@@ -599,5 +599,38 @@ const ME_CSS = `
   .me-savebar .ps-btn { flex: 1; height: 46px; justify-content: center; }
   .me-option, .me-chip { height: 38px; }
   .me .ps-input { font-size: 16px; }
+}
+
+html[data-theme="dark"] .me-nav button:hover, html.dark .me-nav button:hover { background: var(--surface-2); }
+html[data-theme="dark"] .me-tone-personal, html.dark .me-tone-personal { background: var(--accent-dim); color: var(--accent); }
+html[data-theme="dark"] .me-tone-body, html.dark .me-tone-body { background: var(--amber-dim); color: var(--amber); }
+html[data-theme="dark"] .me-tone-health, html.dark .me-tone-health { background: var(--red-dim); color: var(--red); }
+html[data-theme="dark"] .me-tone-notes, html.dark .me-tone-notes { background: var(--surface-2); color: var(--text-secondary); }
+html[data-theme="dark"] .me-tip, html.dark .me-tip { background: var(--surface-2); border: 1px solid var(--border); color: var(--text-secondary); }
+html[data-theme="dark"] .me-count, html.dark .me-count { background: var(--red-dim); color: var(--red); }
+html[data-theme="dark"] .me-bmi, html.dark .me-bmi { background: var(--surface-2); }
+html[data-theme="dark"] .me-bmi-scale i, html.dark .me-bmi-scale i { background: #fff; box-shadow: 0 0 0 2px var(--surface); }
+html[data-theme="dark"] .me-bmi--green, html.dark .me-bmi--green { background: rgba(52, 199, 89, 0.14); }
+html[data-theme="dark"] .me-bmi--green .me-bmi-label, html.dark .me-bmi--green .me-bmi-label { background: rgba(52, 199, 89, 0.22); color: #34c759; }
+html[data-theme="dark"] .me-option, html.dark .me-option,
+html[data-theme="dark"] .me-chip, html.dark .me-chip { background: var(--surface-2); border-color: var(--border); color: var(--text-secondary); }
+html[data-theme="dark"] .me-option:hover, html.dark .me-option:hover,
+html[data-theme="dark"] .me-chip:hover, html.dark .me-chip:hover { border-color: var(--border-mid); color: var(--text-primary); }
+html[data-theme="dark"] .me-option--amber[aria-pressed="true"], html.dark .me-option--amber[aria-pressed="true"],
+html[data-theme="dark"] .me-chips[data-tone="amber"] .me-chip[aria-pressed="true"], html.dark .me-chips[data-tone="amber"] .me-chip[aria-pressed="true"] { background: rgba(255, 159, 10, 0.18); border-color: #ff9f0a; color: #ffb340; }
+html[data-theme="dark"] .me-option--purple[aria-pressed="true"], html.dark .me-option--purple[aria-pressed="true"],
+html[data-theme="dark"] .me-chips[data-tone="purple"] .me-chip[aria-pressed="true"], html.dark .me-chips[data-tone="purple"] .me-chip[aria-pressed="true"] { background: rgba(191, 90, 242, 0.18); border-color: #bf5af2; color: #da96ff; }
+html[data-theme="dark"] .me-option--blue[aria-pressed="true"], html.dark .me-option--blue[aria-pressed="true"],
+html[data-theme="dark"] .me-chips[data-tone="blue"] .me-chip[aria-pressed="true"], html.dark .me-chips[data-tone="blue"] .me-chip[aria-pressed="true"] { background: rgba(59, 153, 252, 0.2); border-color: #3b99fc; color: #7cc0ff; }
+html[data-theme="dark"] .me-option--green[aria-pressed="true"], html.dark .me-option--green[aria-pressed="true"] { background: rgba(52, 199, 89, 0.18); border-color: #34c759; color: #5ae07c; }
+html[data-theme="dark"] .me-option--teal[aria-pressed="true"], html.dark .me-option--teal[aria-pressed="true"] { background: rgba(90, 200, 250, 0.18); border-color: #5ac8fa; color: #7cd8ff; }
+html[data-theme="dark"] .me-chips[data-tone="red"] .me-chip[aria-pressed="true"], html.dark .me-chips[data-tone="red"] .me-chip[aria-pressed="true"] { background: rgba(255, 69, 58, 0.18); border-color: #ff6961; color: #ff8982; }
+html[data-theme="dark"] .me-option--diet[aria-pressed="true"], html.dark .me-option--diet[aria-pressed="true"] { background: var(--surface-3); border-color: var(--accent); color: var(--text-primary); }
+html[data-theme="dark"] .me-days, html.dark .me-days { background: var(--surface-2); }
+html[data-theme="dark"] .me-hgroup, html.dark .me-hgroup,
+html[data-theme="dark"] .me-split > div, html.dark .me-split > div { background: var(--surface-2); border-color: var(--border); }
+html[data-theme="dark"] .me-savebar, html.dark .me-savebar { background: rgba(20, 23, 31, 0.94); border-color: var(--border); }
+@media (max-width: 1000px) {
+  html[data-theme="dark"] .me-nav-inner, html.dark .me-nav-inner { background: rgba(21, 23, 30, 0.94); }
 }
 `;

@@ -708,7 +708,7 @@ export default function WhatsAppNotificationsPage() {
                   Use Template
                 </button>
               </div>
-              <div style={{ backgroundColor: "#e7f8ee", borderRadius: 8, padding: 12, fontSize: 12.5, color: "#1e3a29", lineHeight: 1.5 }}>
+              <div style={{ backgroundColor: "var(--green-dim)", border: "1px solid color-mix(in srgb, var(--green) 24%, transparent)", borderRadius: 8, padding: 12, fontSize: 12.5, color: "var(--text-primary)", lineHeight: 1.5 }}>
                 {tmpl.text}
               </div>
             </div>
@@ -718,8 +718,8 @@ export default function WhatsAppNotificationsPage() {
 
       {/* Composer Modal */}
       {isComposerOpen && (
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div style={{ backgroundColor: "var(--card-bg, #ffffff)", borderRadius: 16, width: "100%", maxWidth: 580, boxShadow: "0 20px 40px rgba(0,0,0,0.2)", overflow: "hidden" }}>
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ backgroundColor: "var(--surface, #ffffff)", border: "1px solid var(--border)", borderRadius: 16, width: "100%", maxWidth: 580, boxShadow: "var(--shadow-lg)", overflow: "hidden" }}>
             <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--border-color, #e5e7eb)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: "#25D366", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -752,9 +752,9 @@ export default function WhatsAppNotificationsPage() {
                         fontSize: 12,
                         fontWeight: 600,
                         textTransform: "capitalize",
-                        border: targetAudience === aud ? "1.5px solid #25D366" : "1px solid var(--border-color, #e5e7eb)",
-                        backgroundColor: targetAudience === aud ? "rgba(37, 211, 102, 0.1)" : "transparent",
-                        color: targetAudience === aud ? "#1e3a29" : "var(--text-secondary)",
+                        border: targetAudience === aud ? "1.5px solid var(--green)" : "1px solid var(--border-color, #e5e7eb)",
+                        backgroundColor: targetAudience === aud ? "var(--green-dim)" : "transparent",
+                        color: targetAudience === aud ? "var(--green)" : "var(--text-secondary)",
                         cursor: "pointer",
                       }}
                     >
@@ -830,14 +830,14 @@ export default function WhatsAppNotificationsPage() {
                   <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-tertiary)", marginBottom: 6, textTransform: "uppercase" }}>
                     WhatsApp Live Preview
                   </div>
-                  <div style={{ backgroundColor: "#e1f5fe", borderRadius: 12, padding: "12px 14px", border: "1px solid #b3e5fc", position: "relative" }}>
-                    <div style={{ fontSize: 13, color: "#01579b", lineHeight: 1.45, whiteSpace: "pre-wrap" }}>
+                  <div style={{ backgroundColor: "var(--accent-dim)", borderRadius: 12, padding: "12px 14px", border: "1px solid var(--accent-border)", position: "relative" }}>
+                    <div style={{ fontSize: 13, color: "var(--text-primary)", lineHeight: 1.45, whiteSpace: "pre-wrap" }}>
                       {customText
                         .replace(/\{member_name\}/g, "John Doe")
                         .replace(/\{gym_name\}/g, settings.sender_name || "My Gym")
                         .replace(/\{due_amount\}/g, "₹2,500")}
                     </div>
-                    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, marginTop: 4, fontSize: 10, color: "#0288d1" }}>
+                    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, marginTop: 4, fontSize: 10, color: "var(--accent)" }}>
                       <span>Just now</span>
                       <CheckCheck size={13} />
                     </div>

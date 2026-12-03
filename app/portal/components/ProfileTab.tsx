@@ -370,6 +370,7 @@ export function ProfileTab({
           type="button"
           onClick={onLogout}
           className="ps-btn ps-btn--block ps-btn--secondary"
+          data-destructive="true"
           style={{
             padding: "12px",
             borderRadius: 12,

@@ -628,7 +628,7 @@ html.dark .py, html[data-theme="dark"] .py { --py-line: var(--border); }
 .py-kpi small { font-size: 12px; font-weight: 600; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .py-kpi b { font-size: 18px; font-weight: 760; letter-spacing: -0.02em; color: var(--text-primary); }
 .py-kpi em { display: inline-flex; align-items: center; gap: 3px; font-style: normal; font-size: 11.5px; font-weight: 650; }
-.py-kpi em.up { color: #1f8a3b; } .py-kpi em.down { color: #c4001a; }
+.py-kpi em.up { color: var(--green, #1f8a3b); } .py-kpi em.down { color: var(--red, #c4001a); }
 .py-kpi--hero { color: #fff; border: none; background: radial-gradient(220px 100px at 90% -20%, rgba(255,255,255,0.3), transparent 70%), linear-gradient(135deg, #0a66d6, #3c4fe0); box-shadow: 0 12px 26px -16px rgba(10,60,160,0.7); }
 .py-kpi--hero .py-kpi-icon { background: rgba(255,255,255,0.2); color: #fff; }
 .py-kpi--hero small { color: rgba(255,255,255,0.85); }
@@ -655,7 +655,7 @@ html.dark .py-toolbar, html[data-theme="dark"] .py-toolbar { background: var(--s
 html.dark .py-seg, html[data-theme="dark"] .py-seg { background: var(--fill); border-color: var(--border); }
 html.dark .py-seg button, html[data-theme="dark"] .py-seg button { color: var(--text-secondary); }
 html.dark .py-seg button:hover, html[data-theme="dark"] .py-seg button:hover { color: var(--text-primary); }
-html.dark .py-seg button[aria-selected="true"], html[data-theme="dark"] .py-seg button[aria-selected="true"] { background: var(--surface-2, rgba(255,255,255,0.09)); color: var(--accent-fg, #60a5fa); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+html.dark .py-seg button[aria-selected="true"], html[data-theme="dark"] .py-seg button[aria-selected="true"] { background: var(--surface-2, rgba(255,255,255,0.09)); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
 
 /* Search Box */
 .py-search { position: relative; display: flex; align-items: center; flex: 1; min-width: 200px; }
@@ -684,14 +684,14 @@ html.dark .py-select option, html[data-theme="dark"] .py-select option { backgro
 .py-method b { font-size: 13px; font-weight: 650; white-space: nowrap; color: var(--text-primary); }
 .py-method small { font-size: 11.5px; color: var(--text-tertiary); white-space: nowrap; }
 .py-method-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--fill, #f2f4f8); color: var(--text-secondary); }
-.py-method[aria-pressed="true"] { border-color: var(--accent); background: #f3f8ff; }
-.py-method[aria-pressed="true"] .py-method-icon { background: var(--accent); color: #fff; }
+.py-method[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-dim, #f3f8ff); }
+.py-method[aria-pressed="true"] .py-method-icon { background: var(--accent); color: var(--accent-fg, #fff); }
 html.dark .py-method, html[data-theme="dark"] .py-method { background: var(--surface); border-color: var(--border); }
 html.dark .py-method b, html[data-theme="dark"] .py-method b { color: var(--text-primary); }
 html.dark .py-method small, html[data-theme="dark"] .py-method small { color: var(--text-tertiary); }
 html.dark .py-method-icon, html[data-theme="dark"] .py-method-icon { background: var(--surface-2, rgba(255,255,255,0.06)); color: var(--text-secondary); }
-html.dark .py-method[aria-pressed="true"], html[data-theme="dark"] .py-method[aria-pressed="true"] { border-color: var(--accent); background: rgba(10,102,214,0.18); }
-html.dark .py-method[aria-pressed="true"] .py-method-icon, html[data-theme="dark"] .py-method[aria-pressed="true"] .py-method-icon { background: var(--accent); color: #fff; }
+html.dark .py-method[aria-pressed="true"], html[data-theme="dark"] .py-method[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-dim, rgba(10,102,214,0.18)); }
+html.dark .py-method[aria-pressed="true"] .py-method-icon, html[data-theme="dark"] .py-method[aria-pressed="true"] .py-method-icon { background: var(--accent); color: var(--accent-fg, #fff); }
 
 .py-clear { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; border: none; background: none; font: inherit; font-size: 13px; font-weight: 650; color: var(--accent); cursor: pointer; }
 
@@ -699,7 +699,7 @@ html.dark .py-method[aria-pressed="true"] .py-method-icon, html[data-theme="dark
 .py-card { background: var(--surface, #fff); border: 1px solid var(--py-line); border-radius: 18px; overflow: hidden; }
 html.dark .py-card, html[data-theme="dark"] .py-card { background: var(--surface); border-color: var(--border); }
 
-.py-day { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; height: 38px; background: #f6f8fb; border-bottom: 1px solid var(--py-line); position: sticky; top: 0; z-index: 2; }
+.py-day { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; height: 38px; background: var(--fill, #f6f8fb); border-bottom: 1px solid var(--py-line); position: sticky; top: 0; z-index: 2; }
 .py-day span { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
 .py-day em { font-style: normal; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-tertiary); margin-left: 8px; }
 .py-day b { font-size: 14px; color: var(--accent); }
@@ -708,8 +708,8 @@ html.dark .py-day span, html[data-theme="dark"] .py-day span { color: var(--text
 html.dark .py-day em, html[data-theme="dark"] .py-day em { color: var(--text-tertiary); }
 html.dark .py-day b, html[data-theme="dark"] .py-day b { color: var(--accent); }
 
-.py-tr { display: grid; grid-template-columns: minmax(0, 1fr) 120px 130px 80px; align-items: center; gap: 14px; padding: 0 16px; min-height: 58px; border-bottom: 1px solid #f0f2f5; }
-.py-tr:hover { background: #f8fbff; }
+.py-tr { display: grid; grid-template-columns: minmax(0, 1fr) 120px 130px 80px; align-items: center; gap: 14px; padding: 0 16px; min-height: 58px; border-bottom: 1px solid var(--separator, #f0f2f5); }
+.py-tr:hover { background: var(--fill, #f8fbff); }
 html.dark .py-tr, html[data-theme="dark"] .py-tr { border-color: var(--border); }
 html.dark .py-tr:hover, html[data-theme="dark"] .py-tr:hover { background: var(--fill); }
 
@@ -723,7 +723,7 @@ html.dark .py-tr:hover, html[data-theme="dark"] .py-tr:hover { background: var(-
 .py-amount small { font-size: 12px; color: var(--text-tertiary); }
 .py-acts { display: flex; justify-content: flex-end; gap: 2px; }
 .py-icon { width: 32px; height: 32px; border: none; border-radius: 9px; background: none; display: grid; place-items: center; color: var(--text-tertiary); cursor: pointer; text-decoration: none; }
-.py-icon:hover { background: #eef2f8; color: var(--accent); }
+.py-icon:hover { background: var(--fill, #eef2f8); color: var(--accent); }
 html.dark .py-icon:hover, html[data-theme="dark"] .py-icon:hover { background: var(--fill); color: var(--accent); }
 .py-foot { padding: 10px 16px; font-size: 12.5px; color: var(--text-tertiary); }
 
@@ -740,18 +740,18 @@ html.dark .py-empty p, html[data-theme="dark"] .py-empty p { color: var(--text-t
 .py-label { font-size: 13px; font-weight: 650; color: var(--text-secondary); }
 .py-label em { font-style: normal; font-weight: 500; color: var(--text-tertiary); }
 .py-hint { font-size: 12.5px; color: var(--text-tertiary); }
-.py-chosen { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--accent); background: #f3f8ff; }
+.py-chosen { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--accent); background: var(--accent-dim, #f3f8ff); }
 .py-chosen .py-text { flex: 1; }
-html.dark .py-chosen, html[data-theme="dark"] .py-chosen { background: rgba(10,102,214,0.14); border-color: var(--accent); }
+html.dark .py-chosen, html[data-theme="dark"] .py-chosen { background: var(--accent-dim, rgba(10,102,214,0.14)); border-color: var(--accent); }
 
 .py-results { display: flex; flex-direction: column; border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
-.py-results button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-bottom: 1px solid #f0f2f5; background: var(--surface, #fff); font: inherit; text-align: left; cursor: pointer; color: var(--text-primary); }
-.py-results button:hover { background: #f3f8ff; }
+.py-results button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-bottom: 1px solid var(--separator, #f0f2f5); background: var(--surface, #fff); font: inherit; text-align: left; cursor: pointer; color: var(--text-primary); }
+.py-results button:hover { background: var(--fill, #f3f8ff); }
 html.dark .py-results, html[data-theme="dark"] .py-results { background: var(--surface); border-color: var(--border); }
 html.dark .py-results button, html[data-theme="dark"] .py-results button { background: var(--surface); border-color: var(--border); color: var(--text-primary); }
 html.dark .py-results button:hover, html[data-theme="dark"] .py-results button:hover { background: var(--fill); }
 
-.py-bigamt { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 14px; border: 1.5px solid var(--separator); background: #fafbfd; }
+.py-bigamt { display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 14px; border: 1.5px solid var(--separator); background: var(--fill, #fafbfd); }
 .py-bigamt:focus-within { border-color: var(--accent); background: var(--surface, #fff); box-shadow: 0 0 0 3px var(--accent-dim); }
 .py-bigamt span { font-size: 26px; font-weight: 700; color: var(--text-tertiary); }
 .py-bigamt input { flex: 1; min-width: 0; border: none; background: transparent; outline: none; font: inherit; font-size: 30px; font-weight: 780; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
@@ -761,18 +761,18 @@ html.dark .py-bigamt input, html[data-theme="dark"] .py-bigamt input { color: va
 
 .py-quick { display: flex; gap: 6px; flex-wrap: wrap; }
 .py-quick button { height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid var(--separator); background: var(--surface, #fff); font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
-.py-quick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.py-quick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg, #fff); }
 html.dark .py-quick button, html[data-theme="dark"] .py-quick button { background: var(--surface); border-color: var(--border); color: var(--text-secondary); }
-html.dark .py-quick button[aria-pressed="true"], html[data-theme="dark"] .py-quick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+html.dark .py-quick button[aria-pressed="true"], html[data-theme="dark"] .py-quick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg, #fff); }
 
 .py-methodpick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .py-methodpick button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 13px; border: 1.5px solid var(--separator); background: var(--surface, #fff); font: inherit; font-size: 13px; font-weight: 650; color: var(--text-secondary); cursor: pointer; }
 .py-methodpick button svg:first-child { color: var(--text-tertiary); }
-.py-methodpick button[aria-pressed="true"] { border-color: var(--accent); background: #f3f8ff; color: var(--accent); }
+.py-methodpick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-dim, #f3f8ff); color: var(--accent); }
 .py-methodpick button[aria-pressed="true"] svg:first-child { color: var(--accent); }
-.py-tick { position: absolute; top: 6px; right: 6px; width: 16px; height: 16px; padding: 2px; border-radius: 50%; background: var(--accent); color: #fff; }
+.py-tick { position: absolute; top: 6px; right: 6px; width: 16px; height: 16px; padding: 2px; border-radius: 50%; background: var(--accent); color: var(--accent-fg, #fff); }
 html.dark .py-methodpick button, html[data-theme="dark"] .py-methodpick button { background: var(--surface); border-color: var(--border); color: var(--text-secondary); }
-html.dark .py-methodpick button[aria-pressed="true"], html[data-theme="dark"] .py-methodpick button[aria-pressed="true"] { border-color: var(--accent); background: rgba(10,102,214,0.18); color: var(--accent); }
+html.dark .py-methodpick button[aria-pressed="true"], html[data-theme="dark"] .py-methodpick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-dim, rgba(10,102,214,0.18)); color: var(--accent); }
 
 @media (max-width: 1000px) { .py-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {

@@ -612,23 +612,23 @@ export default function ReportsPage() {
             {revMode === "cumulative" ? (
               <AreaChart data={revSeries} margin={{ top: 6, right: 8, left: -10, bottom: 0 }}>
                 <defs><linearGradient id="rpRev" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={BRAND} stopOpacity={0.3} /><stop offset="100%" stopColor={BRAND} stopOpacity={0.02} /></linearGradient></defs>
-                <CartesianGrid stroke="#eef0f4" vertical={false} />
+                <CartesianGrid stroke="var(--separator, #eef0f4)" vertical={false} />
                 <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} />
                 <YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={(v) => `₹${compact(v / 100)}`} width={54} />
                 <Tooltip content={<ChartTip money />} cursor={{ stroke: BRAND, strokeDasharray: "3 3" }} />
                 {compare && <Area type="monotone" dataKey="cumPrev" name="Previous" stroke={PREV} strokeDasharray="5 4" fill="none" strokeWidth={1.8} dot={false} />}
                 <Area type="monotone" dataKey="cum" name="Revenue" stroke={BRAND} fill="url(#rpRev)" strokeWidth={2.4} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff" }} animationDuration={500} />
-                {showBrush && <Brush dataKey="label" height={16} stroke="#9db8e8" travellerWidth={8} fill="#f6f8fc" tickFormatter={() => ""} />}
+                {showBrush && <Brush dataKey="label" height={16} stroke="var(--accent-border, #9db8e8)" travellerWidth={8} fill="var(--fill, #f6f8fc)" tickFormatter={() => ""} />}
               </AreaChart>
             ) : (
               <ComposedChart data={d.buckets} margin={{ top: 6, right: 8, left: -10, bottom: 0 }}>
-                <CartesianGrid stroke="#eef0f4" vertical={false} />
+                <CartesianGrid stroke="var(--separator, #eef0f4)" vertical={false} />
                 <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} />
                 <YAxis tick={axis} tickLine={false} axisLine={false} tickFormatter={(v) => `₹${compact(v / 100)}`} width={54} />
                 <Tooltip content={<ChartTip money />} cursor={{ fill: "rgba(10,102,214,0.06)" }} />
                 {compare && <Line type="monotone" dataKey="prev" name="Previous" stroke={PREV} strokeDasharray="5 4" dot={false} strokeWidth={1.6} />}
                 <Bar dataKey="rev" name="Revenue" fill={BRAND} radius={[4, 4, 0, 0]} maxBarSize={22} animationDuration={500} />
-                {showBrush && <Brush dataKey="label" height={16} stroke="#9db8e8" travellerWidth={8} fill="#f6f8fc" tickFormatter={() => ""} />}
+                {showBrush && <Brush dataKey="label" height={16} stroke="var(--accent-border, #9db8e8)" travellerWidth={8} fill="var(--fill, #f6f8fc)" tickFormatter={() => ""} />}
               </ComposedChart>
             )}
           </ResponsiveContainer>
@@ -703,13 +703,13 @@ export default function ReportsPage() {
         <div className="rp-chart">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={d.buckets} margin={{ top: 6, right: 8, left: -18, bottom: 0 }} barGap={2}>
-              <CartesianGrid stroke="#eef0f4" vertical={false} />
+              <CartesianGrid stroke="var(--separator, #eef0f4)" vertical={false} />
               <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} />
               <YAxis tick={axis} tickLine={false} axisLine={false} allowDecimals={false} width={36} />
               <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(10,102,214,0.06)" }} />
               {!growthHide.includes("joins") && <Bar dataKey="joins" name="Joined" fill={BRAND} radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={500} />}
               {!growthHide.includes("lapses") && <Bar dataKey="lapses" name="Lapsed" fill="#9db8e8" radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={500} />}
-              {showBrush && <Brush dataKey="label" height={16} stroke="#9db8e8" travellerWidth={8} fill="#f6f8fc" tickFormatter={() => ""} />}
+              {showBrush && <Brush dataKey="label" height={16} stroke="var(--accent-border, #9db8e8)" travellerWidth={8} fill="var(--fill, #f6f8fc)" tickFormatter={() => ""} />}
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -721,11 +721,11 @@ export default function ReportsPage() {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={d.buckets} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
               <defs><linearGradient id="rpChk" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3c4fe0" /><stop offset="100%" stopColor={BRAND} /></linearGradient></defs>
-              <CartesianGrid stroke="#eef0f4" vertical={false} />
+              <CartesianGrid stroke="var(--separator, #eef0f4)" vertical={false} />
               <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={28} />
               <YAxis tick={axis} tickLine={false} axisLine={false} allowDecimals={false} width={36} />
               <Tooltip content={<ChartTip />} cursor={{ fill: "rgba(10,102,214,0.06)" }} />
-              {avgCheckins > 0 && <ReferenceLine y={avgCheckins} stroke="#1f3f8a" strokeDasharray="4 4" label={{ value: "avg", position: "insideTopRight", fontSize: 10, fill: "#1f3f8a" }} />}
+              {avgCheckins > 0 && <ReferenceLine y={avgCheckins} stroke="var(--accent, #1f3f8a)" strokeDasharray="4 4" label={{ value: "avg", position: "insideTopRight", fontSize: 10, fill: "var(--accent, #1f3f8a)" }} />}
               <Bar dataKey="checkins" name="Check-ins" fill="url(#rpChk)" radius={[4, 4, 0, 0]} maxBarSize={18} animationDuration={500} />
             </BarChart>
           </ResponsiveContainer>
@@ -747,7 +747,7 @@ export default function ReportsPage() {
                 {d.peak[r].map((n, c) => (
                   <button key={c} type="button" data-on={peakSel?.[0] === r && peakSel?.[1] === c}
                     onMouseEnter={() => setPeakSel([r, c])} onFocus={() => setPeakSel([r, c])} onClick={() => setPeakSel([r, c])}
-                    style={{ background: n ? `rgba(10,102,214,${0.14 + 0.86 * (n / d.peakMax)})` : "#f2f4f8", color: n / d.peakMax > 0.55 ? "#fff" : "var(--text-secondary)" }}>{n || ""}</button>
+                    style={{ background: n ? `rgba(10,102,214,${0.14 + 0.86 * (n / d.peakMax)})` : "var(--fill, #f2f4f8)", color: n / d.peakMax > 0.55 ? "#fff" : "var(--text-secondary)" }}>{n || ""}</button>
                 ))}
                 <b>{rowTotal}</b>
               </div>
@@ -1173,7 +1173,7 @@ const RP_CSS = `
 .rp-num--toggle { border: none; background: none; padding: 0; cursor: pointer; border-bottom: 1px dashed transparent; }
 .rp-num--toggle:hover { border-bottom-color: currentColor; }
 .rp-delta { display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; }
-.rp-delta--up { background: #e6f6ec; color: #1f8a3b; } .rp-delta--down { background: #ffecef; color: #c4001a; } .rp-delta--flat { background: #f0f0f3; color: #6e6e73; }
+.rp-delta--up { background: var(--green-dim, #e6f6ec); color: var(--green, #1f8a3b); } .rp-delta--down { background: var(--red-dim, #ffecef); color: var(--red, #c4001a); } .rp-delta--flat { background: var(--fill, #f0f0f3); color: var(--text-tertiary, #6e6e73); }
 
 .rp-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; grid-auto-flow: row dense; align-items: stretch; }
 .rp-grid-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
@@ -1274,7 +1274,7 @@ a.rp-li:hover { background: var(--fill, #f4f7fc); }
 .rp-li-t b { font-size: 13px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 .rp-li-t small { font-size: 11.5px; color: var(--text-tertiary); }
 .rp-chip { height: 22px; padding: 0 9px; border-radius: 11px; display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; background: var(--accent-dim, #e8f1ff); color: var(--accent); text-decoration: none; white-space: nowrap; }
-.rp-chip--warn { background: rgba(255,159,10,0.18); color: #ff9f0a; }
+.rp-chip--warn { background: var(--amber-dim, rgba(255,159,10,0.18)); color: var(--amber, #ff9f0a); }
 .rp-rank { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-size: 11.5px; font-weight: 750; color: #fff; background: linear-gradient(135deg, #0a66d6, #3c4fe0); flex-shrink: 0; }
 .rp-more { display: block; padding: 8px 4px 0; font-size: 12.5px; font-weight: 650; color: var(--accent); text-decoration: none; }
 

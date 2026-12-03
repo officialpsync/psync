@@ -101,7 +101,7 @@ export function LeadSheet({ orgId, plans, staff, fields, defaultOwner, onClose, 
                 {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
-            <div className="ps-field ps-span-2"><label className="ps-label">Next follow-up</label><input className="ps-input" type="datetime-local" value={followUp} onChange={(e) => setFollowUp(e.target.value)} style={{ colorScheme: "light" }} /></div>
+            <div className="ps-field ps-span-2"><label className="ps-label">Next follow-up</label><input className="ps-input" type="datetime-local" value={followUp} onChange={(e) => setFollowUp(e.target.value)} /></div>
           </div>
 
           {customFields.length > 0 && (

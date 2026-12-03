@@ -405,18 +405,18 @@ export function MemberActivityFeed({
   function renderIcon(cat: RealActivityItem["category"]) {
     switch (cat) {
       case "check_in":
-        return <UserCheck size={15} style={{ color: "#10b981" }} />;
+        return <UserCheck size={15} style={{ color: "var(--green)" }} />;
       case "booking":
-        return <CalendarDays size={15} style={{ color: "#8b5cf6" }} />;
+        return <CalendarDays size={15} style={{ color: "var(--purple)" }} />;
       case "payment":
-        return <IndianRupee size={15} style={{ color: "#0a66d6" }} />;
+        return <IndianRupee size={15} style={{ color: "var(--accent)" }} />;
       case "membership":
-        return <ShieldCheck size={15} style={{ color: "#f59e0b" }} />;
+        return <ShieldCheck size={15} style={{ color: "var(--amber)" }} />;
       case "onboarding":
         return <Sparkles size={15} style={{ color: "#ec4899" }} />;
       case "member":
       default:
-        return <UserPlus size={15} style={{ color: "#3b82f6" }} />;
+        return <UserPlus size={15} style={{ color: "var(--accent)" }} />;
     }
   }
 
@@ -637,8 +637,8 @@ const FEED_CSS = `
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #0a66d6;
-  box-shadow: 0 0 6px rgba(10, 102, 214, 0.9);
+  background: var(--accent, #0a66d6);
+  box-shadow: 0 0 6px var(--accent-dim, rgba(10, 102, 214, 0.9));
   border: 1.5px solid var(--surface, #ffffff);
 }
 
@@ -869,7 +869,7 @@ const FEED_CSS = `
   align-items: flex-start;
   gap: 12px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--border-light, rgba(0,0,0,0.04));
+  border-bottom: 1px solid var(--separator);
   transition: background 120ms ease;
 }
 .af-row:last-child {
@@ -970,16 +970,16 @@ const FEED_CSS = `
   color: var(--text-secondary);
 }
 .af-badge--check_in {
-  background: rgba(16, 185, 129, 0.14);
-  color: #059669;
+  background: var(--green-dim);
+  color: var(--green);
 }
 .af-badge--booking {
-  background: rgba(139, 92, 246, 0.14);
-  color: #7c3aed;
+  background: var(--purple-dim);
+  color: var(--purple);
 }
 .af-badge--payment {
-  background: rgba(10, 102, 214, 0.14);
-  color: #0a66d6;
+  background: var(--accent-dim);
+  color: var(--accent);
 }
 
 .af-live-dot {
@@ -1011,15 +1011,23 @@ const FEED_CSS = `
 }
 
 /* Dark mode overrides */
+html[data-theme="dark"] .af-popover,
 .dark .af-popover {
-  background: var(--surface, #1c1c1e);
+  background: var(--surface);
+  border-color: var(--border-mid);
   box-shadow: 0 24px 56px rgba(0,0,0,0.65), 0 0 1px rgba(255,255,255,0.15);
 }
-.dark .af-chip--active {
-  background: var(--surface-3, #2c2c2e);
-  color: #3b99fc;
+html[data-theme="dark"] .af-backdrop,
+.dark .af-backdrop {
+  background: rgba(0, 0, 0, 0.42);
 }
+html[data-theme="dark"] .af-chip--active,
+.dark .af-chip--active {
+  background: var(--surface-3);
+  color: var(--accent);
+}
+html[data-theme="dark"] .af-unread-dot,
 .dark .af-unread-dot {
-  border-color: #1c1c1e;
+  border-color: var(--surface);
 }
 `;

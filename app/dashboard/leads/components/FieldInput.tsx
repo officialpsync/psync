@@ -43,7 +43,7 @@ export function FieldInput({ field, draft, onChange, ctx, autoFocus, onEnter, on
     case "date":
       return <input className={className} type="date" autoFocus={autoFocus} onKeyDown={keys} value={draft} onChange={(e) => onChange(e.target.value)} />;
     case "datetime":
-      return <input className={className} type="datetime-local" autoFocus={autoFocus} onKeyDown={keys} value={draft} onChange={(e) => onChange(e.target.value)} style={{ colorScheme: "light" }} />;
+      return <input className={className} type="datetime-local" autoFocus={autoFocus} onKeyDown={keys} value={draft} onChange={(e) => onChange(e.target.value)} />;
     case "phone":
       return <input className={className} type="tel" autoFocus={autoFocus} onKeyDown={keys} value={draft} onChange={(e) => onChange(e.target.value)} />;
     case "email":

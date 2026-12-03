@@ -316,7 +316,7 @@ function FinanceReportsAndSettingsContent() {
           {/* KPIs */}
           <div className="fin-kpis">
             <div className="fin-kpi">
-              <div className="fin-kpi-icon" style={{ background: "#e8f1ff", color: "#0a66d6" }}>
+              <div className="fin-kpi-icon" style={{ background: "var(--accent-dim)", color: "var(--accent)" }}>
                 <IndianRupee size={18} />
               </div>
               <div>
@@ -327,12 +327,12 @@ function FinanceReportsAndSettingsContent() {
             </div>
 
             <div className="fin-kpi">
-              <div className="fin-kpi-icon" style={{ background: "#fff1de", color: "#b45309" }}>
+              <div className="fin-kpi-icon" style={{ background: "var(--amber-dim)", color: "var(--amber)" }}>
                 <CreditCard size={18} />
               </div>
               <div>
                 <div className="fin-kpi-label">Pending Dues</div>
-                <div className="fin-kpi-val" style={{ color: pendingPaise > 0 ? "#d70015" : "var(--text-primary)" }}>
+                <div className="fin-kpi-val" style={{ color: pendingPaise > 0 ? "var(--red)" : "var(--text-primary)" }}>
                   {formatINR(pendingPaise)}
                 </div>
                 <div className="fin-kpi-sub">{bounds ? "Current balances for members who joined in this period" : "Current outstanding member balances"}</div>
@@ -340,7 +340,7 @@ function FinanceReportsAndSettingsContent() {
             </div>
 
             <div className="fin-kpi">
-              <div className="fin-kpi-icon" style={{ background: "#e6f6ec", color: "#1f8a3b" }}>
+              <div className="fin-kpi-icon" style={{ background: "var(--green-dim)", color: "var(--green)" }}>
                 <Receipt size={18} />
               </div>
               <div>
@@ -351,7 +351,7 @@ function FinanceReportsAndSettingsContent() {
             </div>
 
             <div className="fin-kpi">
-              <div className="fin-kpi-icon" style={{ background: "#f3e8ff", color: "#7e22ce" }}>
+              <div className="fin-kpi-icon" style={{ background: "var(--purple-dim)", color: "var(--purple)" }}>
                 <FileText size={18} />
               </div>
               <div>
@@ -377,11 +377,11 @@ function FinanceReportsAndSettingsContent() {
                 <div style={{ height: 260, marginTop: 16 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={monthlyRevenueData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-                      <Tooltip contentStyle={{ borderRadius: 10, border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }} formatter={(v: any) => `₹${Number(v).toLocaleString("en-IN")}`} />
-                      <Bar dataKey="collected" name="Collected" fill="#0a84ff" radius={[6, 6, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--separator)" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--text-tertiary)" }} />
+                      <YAxis tick={{ fontSize: 11, fill: "var(--text-tertiary)" }} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
+                      <Tooltip cursor={{ fill: "var(--fill)" }} contentStyle={{ borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-primary)", boxShadow: "var(--shadow-sm)" }} itemStyle={{ color: "var(--text-primary)" }} labelStyle={{ color: "var(--text-secondary)" }} formatter={(v: any) => `₹${Number(v).toLocaleString("en-IN")}`} />
+                      <Bar dataKey="collected" name="Collected" fill="var(--accent)" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -413,7 +413,7 @@ function FinanceReportsAndSettingsContent() {
                           <Cell key={`cell-${index}`} fill={CHART_PALETTE[index % CHART_PALETTE.length]} />
                         ))}
                       </Pie>
-                      <Tooltip contentStyle={{ borderRadius: 10, border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }} />
+                      <Tooltip contentStyle={{ borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-primary)", boxShadow: "var(--shadow-sm)" }} itemStyle={{ color: "var(--text-primary)" }} />
                       <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -430,7 +430,7 @@ function FinanceReportsAndSettingsContent() {
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginTop: 14 }}>
                 {planTiersData.map((pt, idx) => (
-                  <div key={idx} style={{ padding: 14, background: "#f8fafc", borderRadius: 12, border: "1px solid #edf2f7" }}>
+                  <div key={idx} style={{ padding: 14, background: "var(--fill)", borderRadius: 12, border: "1px solid var(--border)" }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>{pt.tier}</div>
                     <div style={{ fontSize: 20, fontWeight: 750, color: "var(--text-primary)", marginTop: 4 }}>
                       ₹{pt.revenue.toLocaleString("en-IN")}
@@ -563,31 +563,32 @@ const FIN_CSS = `
 .fin-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .fin-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
-.fin-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }
+.fin-segmented { display: inline-flex; padding: 4px; background: var(--fill, #f1f3f7); border-radius: 12px; gap: 4px; border: 1px solid var(--border-subtle, transparent); }
 .fin-segmented-item { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border: none; border-radius: 9px; background: transparent; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; transition: all 140ms ease; }
-.fin-segmented-item.active { background: #fff; color: var(--text-primary); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.fin-segmented-item.active { background: var(--surface, #fff); color: var(--text-primary); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+html[data-theme="dark"] .fin-segmented-item.active, html.dark .fin-segmented-item.active { background: var(--surface-3); }
 
 .fin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
-.fin-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; }
+.fin-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 16px; }
 .fin-kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
 .fin-kpi-label { font-size: 12px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.03em; }
 .fin-kpi-val { font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 2px; }
 .fin-kpi-sub { font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
 
 .fin-charts-grid, .fin-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.fin-card { background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; padding: 20px; }
+.fin-card { background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 16px; padding: 20px; }
 .fin-card-title { font-size: 15px; font-weight: 750; display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
 .fin-card-sub { font-size: 12.5px; color: var(--text-tertiary); margin: 4px 0 16px; }
 
 .nut-form-row { margin-bottom: 14px; }
 .nut-form-row label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 6px; }
-.nut-form-row select, .nut-form-row input { width: 100%; height: 38px; padding: 0 12px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; }
+.nut-form-row select, .nut-form-row input { width: 100%; height: 38px; padding: 0 12px; background: var(--fill, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-primary); outline: none; }
 
-.nut-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f1f5f9; gap: 16px; }
+.nut-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--separator, #f1f5f9); gap: 16px; }
 .nut-toggle-row:last-child { border-bottom: none; }
 .nut-toggle-row strong { font-size: 13.5px; display: block; color: var(--text-primary); }
 .nut-toggle-row p { font-size: 12px; color: var(--text-tertiary); margin: 2px 0 0; }
-.nut-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #0a84ff; cursor: pointer; }
+.nut-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent, #0a84ff); cursor: pointer; }
 
 @media (max-width: 960px) {
   .fin-charts-grid, .fin-settings-grid { grid-template-columns: 1fr; }

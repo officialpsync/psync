@@ -25,7 +25,13 @@ type Activity = {
   created_at: string;
 };
 
-export function OnboardingActivityLog({ memberId }: { memberId: string }) {
+export function OnboardingActivityLog({
+  memberId,
+  hideHeader = false,
+}: {
+  memberId: string;
+  hideHeader?: boolean;
+}) {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -91,21 +97,23 @@ export function OnboardingActivityLog({ memberId }: { memberId: string }) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontWeight: 700 }}>
-          Onboarding Audit & Activity Log
-        </span>
-        <button
-          type="button"
-          className="ps-icon-btn"
-          onClick={loadActivities}
-          style={{ width: 24, height: 24 }}
-          title="Refresh activity"
-        >
-          <RefreshCw size={12} className={loading ? "ps-spin" : ""} />
-        </button>
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {!hideHeader && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontWeight: 700 }}>
+            Onboarding Audit & Activity Log
+          </span>
+          <button
+            type="button"
+            className="ps-icon-btn"
+            onClick={loadActivities}
+            style={{ width: 24, height: 24 }}
+            title="Refresh activity"
+          >
+            <RefreshCw size={12} className={loading ? "ps-spin" : ""} />
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ padding: "16px 0", textAlign: "center", color: "var(--text-tertiary)", fontSize: "0.8rem" }}>
@@ -113,22 +121,22 @@ export function OnboardingActivityLog({ memberId }: { memberId: string }) {
           Loading audit trail...
         </div>
       ) : activities.length === 0 ? (
-        <div style={{ padding: "14px", background: "var(--surface-sunken)", borderRadius: 8, textAlign: "center", color: "var(--text-tertiary)", fontSize: "0.8rem" }}>
+        <div style={{ padding: "12px 14px", background: "var(--fill)", border: "1px solid var(--border)", borderRadius: 10, textAlign: "center", color: "var(--text-tertiary)", fontSize: "0.82rem" }}>
           No onboarding activity recorded yet.
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {activities.map((act) => (
             <div
               key={act.id}
               style={{
                 display: "flex",
-                alignItems: "flex-start",
+                alignItems: "center",
                 gap: 10,
                 padding: "8px 12px",
-                background: "var(--surface-sunken)",
-                borderRadius: 8,
-                fontSize: "0.8rem",
+                background: "var(--fill)",
+                borderRadius: 10,
+                fontSize: "0.82rem",
               }}
             >
               <div

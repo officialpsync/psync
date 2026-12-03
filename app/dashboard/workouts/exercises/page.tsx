@@ -551,7 +551,7 @@ html[data-theme="dark"] .xl-cover, html.dark .xl-cover {
 .xl-row-flags { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .xl-row-flag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 7px; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2, #f0f2f5); color: var(--text-secondary); border: 1px solid var(--wk-line); }
 .xl-row-flag--mine { background: var(--accent-dim, #e8f1ff); color: var(--accent); border-color: transparent; }
-.xl-row-flag--arch { background: #1c1c1e; color: #fff; border-color: transparent; }
+.xl-row-flag--arch { background: var(--fill-2, #1c1c1e); color: var(--text-secondary, #fff); border-color: var(--wk-line); }
 .xl-row-video { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,0.55); color: #fff; }
 .xl-row-chev { color: var(--text-tertiary); flex-shrink: 0; width: 14px; height: 14px; }
 .xl-row-skel { height: 44px; border-bottom: 1px solid var(--wk-line); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: xl-shimmer 1.2s linear infinite; }

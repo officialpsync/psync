@@ -128,7 +128,7 @@ export function getStoredTheme(): "light" | "dark" {
   }
 }
 
-export function applyTheme(theme: "light" | "dark") {
+export function applyTheme(theme: "light" | "dark", persist = true) {
   if (typeof document === "undefined") return;
   const el = document.documentElement;
   el.dataset.theme = theme;
@@ -138,10 +138,14 @@ export function applyTheme(theme: "light" | "dark") {
     el.classList.remove("dark");
   }
   el.style.colorScheme = theme;
-  try {
-    localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    /* ignore */
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#0d0f14" : "#f5f5f7");
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* ignore */
+    }
   }
   const b = readCachedBrand() || DEFAULT_BRAND;
   applyBrand(b);
@@ -159,7 +163,7 @@ export function applyBrand(b: Brand) {
   if (typeof document === "undefined") return;
   const el = document.documentElement;
   const isDark = el.dataset.theme === "dark" || el.classList.contains("dark");
-  const effectiveAccent = isDark ? legibleOn(b.accent, "#14171f", 3.5) : b.accent;
+  const effectiveAccent = isDark ? legibleOn(b.accent, "#15171e", 4.5) : b.accent;
   const [ar, ag, ab] = hexToRgb(effectiveAccent);
   const set = (k: string, v: string) => el.style.setProperty(k, v);
 

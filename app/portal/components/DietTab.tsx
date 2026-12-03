@@ -120,7 +120,7 @@ export function DietTab({ member, diet }: DietTabProps) {
       </div>
 
       {/* ── WATER HYDRATION COUNTER ── */}
-      <div className="portal-card" style={{ gap: 10, background: "linear-gradient(180deg, #ffffff 0%, rgba(48, 176, 199, 0.06) 100%)" }}>
+      <div className="portal-card" style={{ gap: 10, background: "linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--teal-fill) 8%, var(--surface)) 100%)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(48, 176, 199, 0.15)", color: "var(--teal)", display: "grid", placeItems: "center" }}>

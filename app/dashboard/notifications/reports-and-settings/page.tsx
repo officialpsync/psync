@@ -344,7 +344,7 @@ export default function NotificationsReportsAndSettingsPage() {
                           <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                      <Tooltip contentStyle={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--text-primary)", borderRadius: 8, fontSize: 12 }} />
                       <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12, paddingTop: 12 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -365,7 +365,7 @@ export default function NotificationsReportsAndSettingsPage() {
                   ]}>
                     <XAxis dataKey="channel" stroke="var(--text-tertiary)" fontSize={12} />
                     <YAxis allowDecimals={false} stroke="var(--text-tertiary)" fontSize={12} />
-                    <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                    <Tooltip cursor={{ fill: "var(--fill)" }} contentStyle={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--text-primary)", borderRadius: 8, fontSize: 12 }} />
                     <Bar dataKey="count" fill="#6366f1" radius={[6, 6, 0, 0]} barSize={48} />
                   </BarChart>
                 </ResponsiveContainer>

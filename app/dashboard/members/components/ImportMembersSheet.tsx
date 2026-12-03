@@ -487,8 +487,8 @@ export function ImportMembersSheet({
               {/* Sample files banner */}
               <div
                 style={{
-                  background: "var(--mb-soft, #f8fafc)",
-                  border: "1px solid var(--mb-line, #e2e8f0)",
+                  background: "var(--surface-2, #f8fafc)",
+                  border: "1px solid var(--border, #e2e8f0)",
                   borderRadius: 12,
                   padding: "14px 16px",
                   display: "flex",
@@ -587,8 +587,8 @@ export function ImportMembersSheet({
                   style={{
                     padding: "10px 14px",
                     borderRadius: 8,
-                    background: "#fee2e2",
-                    color: "#b91c1c",
+                    background: "var(--red-dim)",
+                    color: "var(--red)",
                     fontSize: 13,
                     display: "flex",
                     alignItems: "center",
@@ -618,8 +618,8 @@ export function ImportMembersSheet({
                     style={{
                       padding: "2px 8px",
                       borderRadius: 10,
-                      background: "#dcfce7",
-                      color: "#15803d",
+                      background: "var(--green-dim)",
+                      color: "var(--green)",
                       fontSize: 12,
                       fontWeight: 650,
                     }}
@@ -631,8 +631,8 @@ export function ImportMembersSheet({
                       style={{
                         padding: "2px 8px",
                         borderRadius: 10,
-                        background: "#fee2e2",
-                        color: "#b91c1c",
+                        background: "var(--red-dim)",
+                        color: "var(--red)",
                         fontSize: 12,
                         fontWeight: 650,
                       }}
@@ -656,8 +656,8 @@ export function ImportMembersSheet({
                   style={{
                     padding: "10px 14px",
                     borderRadius: 8,
-                    background: "#fee2e2",
-                    color: "#b91c1c",
+                    background: "var(--red-dim)",
+                    color: "var(--red)",
                     fontSize: 13,
                   }}
                 >
@@ -670,13 +670,13 @@ export function ImportMembersSheet({
                 style={{
                   maxHeight: 380,
                   overflowY: "auto",
-                  border: "1px solid var(--mb-line, #e2e8f0)",
+                  border: "1px solid var(--border, #e2e8f0)",
                   borderRadius: 10,
                 }}
               >
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
-                    <tr style={{ background: "var(--mb-soft, #f8fafc)", borderBottom: "1px solid var(--mb-line, #e2e8f0)" }}>
+                    <tr style={{ background: "var(--surface-2, #f8fafc)", borderBottom: "1px solid var(--border, #e2e8f0)" }}>
                       {["Name", "Contact", "Sex / DOB", "Plan / Price", "Status", ""].map((h) => (
                         <th
                           key={h}
@@ -699,12 +699,12 @@ export function ImportMembersSheet({
                       <tr
                         key={i}
                         style={{
-                          borderBottom: "1px solid var(--mb-line, #e2e8f0)",
-                          background: r.valid ? undefined : "#fff1f2",
+                          borderBottom: "1px solid var(--border, #e2e8f0)",
+                          background: r.valid ? undefined : "var(--red-dim)",
                         }}
                       >
                         <td style={{ padding: "8px 12px", fontWeight: 600 }}>
-                          {r.full_name || <span style={{ color: "#e11d48" }}>Missing name</span>}
+                          {r.full_name || <span style={{ color: "var(--red)" }}>Missing name</span>}
                         </td>
                         <td style={{ padding: "8px 12px" }}>
                           <div>{r.phone || "—"}</div>
@@ -727,8 +727,8 @@ export function ImportMembersSheet({
                               borderRadius: 6,
                               fontSize: 11,
                               fontWeight: 600,
-                              background: r.status === "active" ? "#dcfce7" : "#f4f4f5",
-                              color: r.status === "active" ? "#15803d" : "#71717a",
+                              background: r.status === "active" ? "var(--green-dim)" : "var(--fill)",
+                              color: r.status === "active" ? "var(--green)" : "var(--text-secondary)",
                             }}
                           >
                             {r.status}

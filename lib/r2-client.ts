@@ -1,13 +1,13 @@
 // lib/r2-client.ts
 // Direct client-side uploader to Cloudflare R2 via short-lived presigned URLs.
-// Used for logos, member photos, exercise images, support ticket attachments, etc.
+// Used for logos, member photos, exercise images, support ticket attachments, chat files, etc.
 
 import { createClient } from "@/lib/supabase";
 
 export type R2Folder = "logos" | "members" | "exercises" | "support" | "tickets" | "products" | "programs" | "chat";
 
 /**
- * Uploads an image/media file directly to Cloudflare R2 storage.
+ * Uploads an image/media/document file directly to Cloudflare R2 storage.
  * Returns the permanent Cloudflare R2 public URL.
  */
 export async function uploadToCloudflareR2(
@@ -17,7 +17,7 @@ export async function uploadToCloudflareR2(
   const supabase = createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) {
-    throw new Error("You must be logged in to upload images to Cloudflare R2.");
+    throw new Error("You must be logged in to upload files to Cloudflare R2.");
   }
 
   // 1. Get short-lived signed R2 upload URL
@@ -29,6 +29,7 @@ export async function uploadToCloudflareR2(
     },
     body: JSON.stringify({
       contentType: file.type,
+      fileName: file.name,
       size: file.size,
       folder,
     }),
@@ -39,14 +40,18 @@ export async function uploadToCloudflareR2(
     throw new Error(err.error || "Failed to generate Cloudflare R2 upload URL.");
   }
 
-  const { uploadUrl, publicUrl } = (await res.json()) as { uploadUrl: string; publicUrl: string };
+  const { uploadUrl, publicUrl, contentType: signedContentType } = (await res.json()) as {
+    uploadUrl: string;
+    publicUrl: string;
+    contentType?: string;
+  };
 
   // 2. Try uploading directly to Cloudflare R2 bucket via presigned PUT URL
   try {
     const putRes = await fetch(uploadUrl, {
       method: "PUT",
       headers: {
-        "Content-Type": file.type || "application/octet-stream",
+        "Content-Type": signedContentType || file.type || "application/octet-stream",
       },
       body: file,
     });
@@ -60,6 +65,7 @@ export async function uploadToCloudflareR2(
   // 3. CORS-safe server-proxy fallback through /api/upload-url (multipart/form-data)
   const form = new FormData();
   form.append("folder", folder);
+  form.append("fileName", file.name || `upload-${Date.now()}`);
   form.append("file", file, file.name || `upload-${Date.now()}`);
 
   const proxyRes = await fetch("/api/upload-url", {

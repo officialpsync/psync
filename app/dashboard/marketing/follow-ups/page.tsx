@@ -380,7 +380,7 @@ export default function LeadsFollowUpsPage() {
                       key={lead.id}
                       style={{
                         borderBottom: "1px solid var(--border)",
-                        background: overdue ? "rgba(220, 38, 38, 0.03)" : undefined,
+                        background: overdue ? "var(--red-fill, rgba(220, 38, 38, 0.06))" : undefined,
                       }}
                     >
                       <td style={{ padding: "14px 16px" }}>
@@ -429,6 +429,7 @@ export default function LeadsFollowUpsPage() {
 
                       <td style={{ padding: "14px 14px" }}>
                         <select
+                          data-status-select="true"
                           value={lead.status}
                           disabled={updatingId === lead.id}
                           onChange={(e) => handleStatusChange(lead.id, e.target.value as LeadStatus)}

@@ -36,24 +36,16 @@ export function cols(desktop: string, phone?: string): React.CSSProperties {
 
 /* ---------- Avatar ---------- */
 
-const TINTS: [string, string][] = [
-  ["#e7f0ff", "#0062c4"],
-  ["#e6f6ec", "#1f8a3b"],
-  ["#f3eafb", "#8944ab"],
-  ["#fff1de", "#b45309"],
-  ["#ffe9ec", "#c4001a"],
-  ["#e3f5f8", "#0e7c8f"],
-];
-
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const [bg, fg] = TINTS[Math.abs(hash) % TINTS.length];
+  const tint = Math.abs(hash) % 6;
   return (
     <div
       className="ps-avatar"
+      data-tint={tint}
       aria-hidden
-      style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.36) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
     >
       {initials(name)}
     </div>
@@ -190,7 +182,7 @@ export function Tooltip({
     <span className="relative inline-flex items-center group">
       {trigger}
       <span
-        className="absolute z-50 px-2 py-1.5 rounded-sm text-xs text-white bg-[#1f2329]/90 whitespace-nowrap opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 -top-[calc(100%+4px)] -left-1/2 -mb-2 translate-x-1/2"
+        className="absolute z-50 px-2 py-1.5 rounded-sm text-xs text-white bg-[#1f2329]/95 border border-white/15 shadow-md whitespace-nowrap opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 -top-[calc(100%+4px)] -left-1/2 -mb-2 translate-x-1/2"
       >
         {children}
       </span>

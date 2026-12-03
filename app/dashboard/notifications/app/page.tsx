@@ -177,10 +177,10 @@ export default function AppNotificationsPage() {
   }, [ranged, searchQuery, priorityFilter]);
 
   const priorityStyles = {
-    info: { bg: "rgba(59, 130, 246, 0.12)", color: "#2563eb", border: "rgba(59, 130, 246, 0.25)", label: "Info / Notice" },
-    urgent: { bg: "rgba(239, 68, 68, 0.12)", color: "#dc2626", border: "rgba(239, 68, 68, 0.25)", label: "Urgent Alert" },
-    event: { bg: "rgba(168, 85, 247, 0.12)", color: "#9333ea", border: "rgba(168, 85, 247, 0.25)", label: "Class / Event" },
-    promo: { bg: "rgba(16, 185, 129, 0.12)", color: "#059669", border: "rgba(16, 185, 129, 0.25)", label: "Offer / Promo" },
+    info: { bg: "var(--accent-dim)", color: "var(--accent)", border: "var(--accent-border)", label: "Info / Notice" },
+    urgent: { bg: "var(--red-dim)", color: "var(--red)", border: "color-mix(in srgb, var(--red) 30%, transparent)", label: "Urgent Alert" },
+    event: { bg: "var(--purple-dim)", color: "var(--purple)", border: "color-mix(in srgb, var(--purple) 30%, transparent)", label: "Class / Event" },
+    promo: { bg: "var(--green-dim)", color: "var(--green)", border: "color-mix(in srgb, var(--green) 30%, transparent)", label: "Offer / Promo" },
   };
 
   return (
@@ -457,8 +457,8 @@ export default function AppNotificationsPage() {
 
       {/* Composer Modal */}
       {isModalOpen && (
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div style={{ backgroundColor: "var(--card-bg, #ffffff)", borderRadius: 16, width: "100%", maxWidth: 560, boxShadow: "0 20px 40px rgba(0,0,0,0.2)", overflow: "hidden" }}>
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ backgroundColor: "var(--surface, #ffffff)", border: "1px solid var(--border)", borderRadius: 16, width: "100%", maxWidth: 560, boxShadow: "var(--shadow-lg)", overflow: "hidden" }}>
             <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--border-color, #e5e7eb)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: "#3b82f6", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center" }}>

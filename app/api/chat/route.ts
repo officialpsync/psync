@@ -4,7 +4,11 @@
 
 import { NextRequest } from "next/server";
 import { adminClient, getStaffContext } from "@/lib/server/auth";
-import { ensureChatConversation, markConversationReadBy } from "@/lib/server/chat";
+import {
+  ensureChatConversation,
+  markConversationReadBy,
+  normalizeChatAttachmentType,
+} from "@/lib/server/chat";
 import { fail, ok, readJson } from "@/lib/server/http";
 
 async function resolveStaffName(db: ReturnType<typeof adminClient>, orgId: string, userId: string) {
@@ -147,10 +151,7 @@ export async function POST(req: NextRequest) {
       typeof body.attachmentUrl === "string" && body.attachmentUrl.trim()
         ? body.attachmentUrl.trim()
         : null;
-    const attachmentType =
-      typeof body.attachmentType === "string" && body.attachmentType.trim()
-        ? body.attachmentType.trim().slice(0, 20)
-        : null;
+    const attachmentType = normalizeChatAttachmentType(body.attachmentType);
 
     if (!text && !attachmentUrl) {
       return fail(400, "Message body or attachment is required.");

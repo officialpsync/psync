@@ -9,11 +9,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search, Send, Check, CheckCheck, MessageSquare, X, Paperclip,
-  Smile, MoreVertical, Loader2, ArrowLeft, Phone, Video, Image as ImageIcon,
+  Smile, MoreVertical, Loader2, ArrowLeft, FileText,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../components/useRole";
-import { useCall } from "../components/CallManager";
 import { Avatar, useToast } from "../components/ui";
 
 const supabase = createClient();
@@ -76,10 +75,42 @@ function dayKey(iso: string): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+function extractAttachmentName(url: string | null | undefined): string {
+  if (!url) return "Attachment";
+  try {
+    const clean = url.split("?")[0].split("#")[0];
+    const last = decodeURIComponent(clean.split("/").pop() || "");
+    const stripped = last.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-?/i, "");
+    return stripped || last || "Attachment";
+  } catch {
+    return "Attachment";
+  }
+}
+
+function normalizeStagedAttachmentType(file: File): string {
+  const mime = String(file.type || "").split(";")[0].trim().toLowerCase();
+  if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "application/docx";
+  if (mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") return "application/xlsx";
+  if (mime === "application/vnd.openxmlformats-officedocument.presentationml.presentation") return "application/pptx";
+  if (mime === "application/vnd.ms-excel") return "application/xls";
+  if (mime === "application/vnd.ms-powerpoint") return "application/ppt";
+  if (mime && mime.length <= 20) return mime;
+  const ext = file.name.split(".").pop()?.toLowerCase() || "";
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "doc" || ext === "docx") return `application/${ext}`;
+  if (ext === "xls" || ext === "xlsx") return `application/${ext}`;
+  if (ext === "ppt" || ext === "pptx") return `application/${ext}`;
+  if (ext === "csv") return "text/csv";
+  if (ext === "txt") return "text/plain";
+  if (ext === "zip") return "application/zip";
+  if (["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].includes(ext)) return `image/${ext === "jpg" ? "jpeg" : ext}`;
+  if (["mp4", "webm", "mov"].includes(ext)) return `video/${ext === "mov" ? "quicktime" : ext}`;
+  return "file";
+}
+
 export default function ChatPage() {
   const role = useRole();
   const { show } = useToast();
-  const { startCall, phase: callPhase } = useCall();
   const orgId = role.org_id;
   const userId = role.user_id;
 
@@ -97,8 +128,8 @@ export default function ChatPage() {
   const [typingName, setTypingName] = useState<string | null>(null);
   const [online, setOnline] = useState<Record<string, boolean>>({});
   const [showMobileThread, setShowMobileThread] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [stagedImage, setStagedImage] = useState<{ url: string; type: string } | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [stagedFile, setStagedFile] = useState<{ url: string; type: string; name: string } | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -107,9 +138,11 @@ export default function ChatPage() {
   const outgoingTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const activeConvRef = useRef<string | null>(null);
   useEffect(() => {
     selectedRef.current = selectedMemberId;
-  }, [selectedMemberId]);
+    activeConvRef.current = selectedMemberId ? conversations[selectedMemberId]?.id ?? null : null;
+  }, [selectedMemberId, conversations]);
 
   /* ---------- load members + conversations via /api/chat ---------- */
   const loadMembers = useCallback(async (silent = false) => {
@@ -177,6 +210,7 @@ export default function ChatPage() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok && Array.isArray(data.messages)) {
+        if (activeConvRef.current && activeConvRef.current !== conversationId) return;
         const fetched = data.messages as ChatMessage[];
         setMessages((prev) => {
           const pending = prev.filter(
@@ -328,7 +362,7 @@ export default function ChatPage() {
   }, [userId, staffName]);
 
   /* ---------- send via /api/chat ---------- */
-  const doSend = useCallback(async (text: string, attachment?: { url: string; type: string }) => {
+  const doSend = useCallback(async (text: string, attachment?: { url: string; type: string; name?: string }) => {
     const memberId = selectedRef.current;
     const body = text.trim();
     if ((!body && !attachment) || !memberId || sending) return;
@@ -392,6 +426,9 @@ export default function ChatPage() {
     } catch (e) {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       setDraft((d) => d || text);
+      if (attachment) {
+        setStagedFile({ url: attachment.url, type: attachment.type, name: attachment.name || extractAttachmentName(attachment.url) });
+      }
       show(e instanceof Error ? e.message : "Failed to send");
     } finally {
       setSending(false);
@@ -400,33 +437,39 @@ export default function ChatPage() {
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (stagedImage) {
-      const img = stagedImage;
-      setStagedImage(null);
-      doSend(draft, img);
+    if (stagedFile) {
+      const file = stagedFile;
+      setStagedFile(null);
+      doSend(draft, file);
       return;
     }
     doSend(draft);
   };
 
-  const handleImageFile = useCallback(async (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      show("Please select an image file (JPG, PNG, WebP, or GIF)");
+  const handleChatFile = useCallback(async (file: File) => {
+    const isVideo = file.type.startsWith("video/");
+    const maxMb = isVideo ? 50 : 25;
+    if (file.size <= 0) {
+      show("File cannot be empty");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      show("Image must be under 10 MB");
+    if (file.size > maxMb * 1024 * 1024) {
+      show(`File must be under ${maxMb} MB`);
       return;
     }
-    setUploadingImage(true);
+    setUploadingFile(true);
     try {
       const { uploadToCloudflareR2 } = await import("@/lib/r2-client");
       const url = await uploadToCloudflareR2(file, "chat");
-      setStagedImage({ url, type: (file.type || "image/jpeg").slice(0, 20) });
+      setStagedFile({
+        url,
+        type: normalizeStagedAttachmentType(file),
+        name: file.name || extractAttachmentName(url),
+      });
     } catch (err) {
-      show(err instanceof Error ? err.message : "Image upload failed");
+      show(err instanceof Error ? err.message : "File upload failed");
     } finally {
-      setUploadingImage(false);
+      setUploadingFile(false);
     }
   }, [show]);
 
@@ -463,7 +506,7 @@ export default function ChatPage() {
 
   const openMember = (m: MemberRow) => {
     setSelectedMemberId(m.id);
-    setStagedImage(null);
+    setStagedFile(null);
     setShowMobileThread(true);
   };
 
@@ -605,42 +648,6 @@ export default function ChatPage() {
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  <button
-                    type="button"
-                    className="chat-icon-btn"
-                    disabled={callPhase !== "idle"}
-                    onClick={() =>
-                      startCall({
-                        memberId: selectedMember.id,
-                        memberName: selectedMember.full_name || selectedMember.phone || "Member",
-                        conversationId: activeConversationId,
-                        callType: "audio",
-                        staffName,
-                      })
-                    }
-                    aria-label="Voice call"
-                    title="Voice call"
-                  >
-                    <Phone size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    className="chat-icon-btn"
-                    disabled={callPhase !== "idle"}
-                    onClick={() =>
-                      startCall({
-                        memberId: selectedMember.id,
-                        memberName: selectedMember.full_name || selectedMember.phone || "Member",
-                        conversationId: activeConversationId,
-                        callType: "video",
-                        staffName,
-                      })
-                    }
-                    aria-label="Video call"
-                    title="Video call"
-                  >
-                    <Video size={19} />
-                  </button>
                   <button type="button" className="chat-icon-btn" aria-label="Member options" title="Member options">
                     <MoreVertical size={19} />
                   </button>
@@ -673,20 +680,27 @@ export default function ChatPage() {
                                     onClick={() => setLightboxUrl(m.attachment_url)}
                                     style={{ cursor: "zoom-in" }}
                                   />
+                                ) : m.attachment_type?.startsWith("video") ? (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <video
+                                      src={m.attachment_url}
+                                      controls
+                                      preload="metadata"
+                                      style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10 }}
+                                    />
+                                    <a href={m.attachment_url} target="_blank" rel="noreferrer">
+                                      <Paperclip size={13} /> {extractAttachmentName(m.attachment_url)}
+                                    </a>
+                                  </div>
                                 ) : (
-                                  <a href={m.attachment_url} target="_blank" rel="noreferrer">
-                                    <Paperclip size={14} /> Attachment
+                                  <a className="chat-file-card" href={m.attachment_url} target="_blank" rel="noreferrer">
+                                    <FileText size={16} style={{ flexShrink: 0 }} />
+                                    <span className="chat-file-name">{extractAttachmentName(m.attachment_url)}</span>
                                   </a>
                                 )}
                               </div>
                             )}
-                            {m.body && (
-                              <span className="chat-bubble-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                                {m.attachment_type === "call_audio" && <Phone size={14} style={{ flexShrink: 0, opacity: 0.8 }} />}
-                                {m.attachment_type === "call_video" && <Video size={14} style={{ flexShrink: 0, opacity: 0.8 }} />}
-                                <span>{m.body}</span>
-                              </span>
-                            )}
+                            {m.body && <span className="chat-bubble-text">{m.body}</span>}
                             <span className="chat-meta">
                               <span>{fmtTime(m.created_at)}</span>
                               {mine && !m.pending && (
@@ -704,23 +718,34 @@ export default function ChatPage() {
                 )}
               </div>
 
-              {stagedImage && (
+              {stagedFile && (
                 <div className="chat-staged-bar">
                   <div className="chat-staged-thumb">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={stagedImage.url} alt="Ready to send" />
+                    {stagedFile.type.startsWith("image") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={stagedFile.url} alt="Ready to send" />
+                    ) : (
+                      <div className="chat-staged-file-icon">
+                        <FileText size={22} />
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="chat-staged-remove"
-                      onClick={() => setStagedImage(null)}
-                      aria-label="Remove image"
+                      onClick={() => setStagedFile(null)}
+                      aria-label="Remove attachment"
                     >
                       <X size={13} />
                     </button>
                   </div>
-                  <span style={{ fontSize: 12.5, color: "var(--text-secondary, #666)" }}>
-                    Image saved to R2 • Add a caption or press Send
-                  </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary, #111)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {stagedFile.name}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary, #666)" }}>
+                      Ready to send • Add a caption or press Send
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -728,24 +753,24 @@ export default function ChatPage() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
                   style={{ display: "none" }}
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     e.target.value = "";
                     if (!file) return;
-                    await handleImageFile(file);
+                    await handleChatFile(file);
                   }}
                 />
                 <button
                   type="button"
                   className="chat-icon-btn"
-                  disabled={uploadingImage}
+                  disabled={uploadingFile}
                   onClick={() => fileRef.current?.click()}
-                  aria-label="Share image"
-                  title="Share image"
+                  aria-label="Share file or image"
+                  title="Share file or image"
                 >
-                  {uploadingImage ? <Loader2 size={19} className="ps-spin" /> : <ImageIcon size={20} />}
+                  {uploadingFile ? <Loader2 size={19} className="ps-spin" /> : <Paperclip size={20} />}
                 </button>
                 <div className="chat-input-wrap">
                   <input
@@ -756,24 +781,24 @@ export default function ChatPage() {
                       const items = e.clipboardData?.items;
                       if (!items) return;
                       for (const item of Array.from(items)) {
-                        if (item.type.startsWith("image/")) {
+                        if (item.kind === "file") {
                           const file = item.getAsFile();
                           if (file) {
                             e.preventDefault();
-                            handleImageFile(file);
+                            handleChatFile(file);
                             break;
                           }
                         }
                       }
                     }}
-                    placeholder={stagedImage ? "Add a caption (optional)…" : "Type a message"}
+                    placeholder={stagedFile ? "Add a caption (optional)…" : "Type a message"}
                     aria-label="Message"
                   />
                   <button type="button" className="chat-icon-btn chat-emoji" aria-label="Emoji" title="Emoji" onClick={() => setDraft((d) => d + "😊")}>
                     <Smile size={20} />
                   </button>
                 </div>
-                <button type="submit" className="chat-send" disabled={sending || uploadingImage || (!draft.trim() && !stagedImage)} aria-label="Send">
+                <button type="submit" className="chat-send" disabled={sending || uploadingFile || (!draft.trim() && !stagedFile)} aria-label="Send">
                   {sending ? <Loader2 size={18} className="ps-spin" /> : <Send size={18} />}
                 </button>
               </form>
@@ -833,26 +858,36 @@ export default function ChatPage() {
 }
 
 const CHAT_CSS = `
+.ps-shell:has(.chat-page) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+.ps-shell:has(.chat-page) > .ps-main {
+  min-height: 0;
+  overflow: hidden;
+}
 .chat-page {
   flex: 1; min-width: 0; width: 100%; min-height: 0;
   display: flex; flex-direction: column;
   padding: 14px 18px 18px; box-sizing: border-box;
+  overflow: hidden;
 }
 .chat-shell {
   flex: 1; min-height: 0;
-  display:grid; grid-template-columns: 340px 1fr; gap:0;
+  display:grid; grid-template-columns: 340px 1fr; grid-template-rows: minmax(0, 1fr); gap:0;
   border:1px solid var(--border, rgba(0,0,0,.08));
   border-radius:16px; overflow:hidden; background:var(--surface, #fff);
 }
-.chat-list { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border, rgba(0,0,0,.08)); background:var(--surface,#fff); }
-.chat-list-head { padding:14px 14px 10px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); }
+.chat-list { display:flex; flex-direction:column; min-height:0; overflow:hidden; border-right:1px solid var(--border, rgba(0,0,0,.08)); background:var(--surface,#fff); }
+.chat-list-head { flex-shrink:0; padding:14px 14px 10px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); }
 .chat-title-row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
 .chat-title-row h2 { margin:0; font-size:16px; font-weight:700; color:var(--text-primary,#111); }
 .chat-unread-pill { background:var(--accent,#FA114F); color:#fff; font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; }
 .chat-search { display:flex; align-items:center; gap:8px; background:var(--surface-subtle, rgba(0,0,0,.04)); border-radius:10px; padding:0 10px; height:38px; color:var(--text-tertiary,#888); }
 .chat-search input { flex:1; border:none; background:transparent; outline:none; font-size:14px; color:var(--text-primary,#111); }
 .chat-search-clear { border:none; background:transparent; color:inherit; display:flex; cursor:pointer; padding:2px; }
-.chat-list-body { flex:1; overflow-y:auto; min-height:0; }
+.chat-list-body { flex:1; overflow-y:auto; overscroll-behavior:contain; min-height:0; }
 .chat-empty { padding:28px 16px; display:flex; flex-direction:column; align-items:center; gap:8px; color:var(--text-tertiary,#888); font-size:13px; text-align:center; }
 .chat-row { display:flex; gap:11px; width:100%; text-align:left; padding:11px 14px; border:none; background:transparent; cursor:pointer; align-items:center; }
 .chat-row:hover { background:var(--surface-subtle, rgba(0,0,0,.03)); }
@@ -868,8 +903,8 @@ const CHAT_CSS = `
 .chat-tick { color:var(--text-tertiary,#9aa); flex:0 0 auto; }
 .chat-tick--read { color:var(--blue,#0A84FF); }
 .chat-badge { background:var(--accent,#FA114F); color:#fff; font-size:11px; font-weight:700; min-width:18px; height:18px; padding:0 5px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; }
-.chat-thread { display:flex; flex-direction:column; min-height:0; background:var(--surface-subtle, rgba(0,0,0,.02)); }
-.chat-thread-head { display:flex; align-items:center; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-thread { display:flex; flex-direction:column; min-height:0; overflow:hidden; background:var(--surface-subtle, rgba(0,0,0,.02)); }
+.chat-thread-head { flex-shrink:0; display:flex; align-items:center; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
 .chat-back { display:none; border:none; background:transparent; color:inherit; cursor:pointer; padding:4px; }
 .chat-head-meta { flex:1; min-width:0; display:flex; flex-direction:column; }
 .chat-head-name { font-weight:700; font-size:15px; color:var(--text-primary,#111); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -878,7 +913,7 @@ const CHAT_CSS = `
 .chat-typing-text { color:var(--accent,#FA114F); font-style:italic; }
 .chat-icon-btn { border:none; background:transparent; color:var(--text-secondary,#666); cursor:pointer; padding:7px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; }
 .chat-icon-btn:hover { background:var(--surface-subtle, rgba(0,0,0,.05)); }
-.chat-messages { flex:1; overflow-y:auto; min-height:0; padding:18px 22px; display:flex; flex-direction:column; }
+.chat-messages { flex:1; overflow-y:auto; overscroll-behavior:contain; min-height:0; padding:18px 22px; display:flex; flex-direction:column; }
 .chat-thread-empty { margin:auto; text-align:center; color:var(--text-tertiary,#888); max-width:340px; }
 .chat-thread-empty--sm { margin:auto; }
 .chat-empty-illustration { width:70px; height:70px; border-radius:22px; background:var(--accent-dim, rgba(250,17,79,.1)); color:var(--accent,#FA114F); display:flex; align-items:center; justify-content:center; margin:0 auto 16px; }
@@ -896,10 +931,13 @@ const CHAT_CSS = `
 .chat-attachment { margin-bottom:2px; }
 .chat-attachment img { max-width:100%; border-radius:10px; display:block; max-height:260px; object-fit:cover; }
 .chat-attachment a { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--blue,#0A84FF); text-decoration:none; }
-.chat-composer { display:flex; align-items:flex-end; gap:8px; padding:11px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
-.chat-staged-bar { display:flex; align-items:center; gap:12px; padding:8px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-file-card { display:inline-flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--surface-subtle, rgba(0,0,0,.05)); border:1px solid var(--border, rgba(0,0,0,.08)); max-width:260px; }
+.chat-file-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.chat-composer { flex-shrink:0; display:flex; align-items:flex-end; gap:8px; padding:11px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
+.chat-staged-bar { flex-shrink:0; display:flex; align-items:center; gap:12px; padding:8px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
 .chat-staged-thumb { position:relative; width:54px; height:54px; border-radius:10px; overflow:hidden; border:1px solid var(--border, rgba(0,0,0,.1)); flex-shrink:0; }
 .chat-staged-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.chat-staged-file-icon { width:100%; height:100%; display:grid; place-items:center; background:var(--surface-subtle, rgba(0,0,0,.05)); color:var(--accent,#FA114F); }
 .chat-staged-remove { position:absolute; top:2px; right:2px; width:18px; height:18px; border-radius:9px; border:none; background:rgba(0,0,0,0.7); color:#fff; display:grid; place-items:center; cursor:pointer; padding:0; }
 .chat-input-wrap { flex:1; display:flex; align-items:center; background:var(--surface-subtle, rgba(0,0,0,.04)); border-radius:12px; padding:0 6px 0 12px; }
 .chat-input { flex:1; border:none; background:transparent; outline:none; height:42px; font-size:14.5px; color:var(--text-primary,#111); }

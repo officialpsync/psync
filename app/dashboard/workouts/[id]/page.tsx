@@ -255,8 +255,8 @@ const WV_CSS = `
 .wv-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .wv-glass { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.15); color: #fff; font: inherit; font-size: 14px; font-weight: 620; cursor: pointer; text-decoration: none; backdrop-filter: blur(10px); }
 .wv-glass:hover { background: rgba(255,255,255,0.26); }
-.wv-glass--solid { background: var(--surface, #fff); color: var(--gt); border-color: var(--border, #fff); }
-.wv-glass--solid:hover { background: var(--gs); }
+.wv-glass--solid { background: #fff; color: #0b4a99; border-color: #fff; }
+.wv-glass--solid:hover { background: #eef4ff; }
 .wv-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
 .wv-stats > div { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-radius: 14px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.2); min-width: 0; }
 .wv-stats span { display: flex; flex-direction: column; min-width: 0; }
@@ -306,9 +306,9 @@ html[data-theme="dark"] .wv-day[data-rest="true"], html.dark .wv-day[data-rest="
   background: var(--surface-2) !important;
 }
 html[data-theme="dark"] .wv-glass--solid, html.dark .wv-glass--solid {
-  background: var(--surface) !important;
-  border-color: var(--border) !important;
-  color: #fff !important;
+  background: #ffffff !important;
+  border-color: #ffffff !important;
+  color: #0b4a99 !important;
 }
 
 @media (max-width: 1100px) {

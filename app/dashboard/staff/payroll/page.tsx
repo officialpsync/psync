@@ -316,7 +316,7 @@ export default function StaffPayrollPage() {
       {/* KPI Cards (True calculated values) */}
       <div className="sp-kpis">
         <div className="sp-kpi">
-          <div className="sp-kpi-icon" style={{ background: "#e8f1ff", color: "#0a66d6" }}>
+          <div className="sp-kpi-icon" style={{ background: "var(--accent-dim)", color: "var(--accent)" }}>
             <Wallet size={18} />
           </div>
           <div>
@@ -325,7 +325,7 @@ export default function StaffPayrollPage() {
           </div>
         </div>
         <div className="sp-kpi">
-          <div className="sp-kpi-icon" style={{ background: "#e6f6ec", color: "#1f8a3b" }}>
+          <div className="sp-kpi-icon" style={{ background: "var(--green-dim)", color: "var(--green)" }}>
             <CheckCircle2 size={18} />
           </div>
           <div>
@@ -334,7 +334,7 @@ export default function StaffPayrollPage() {
           </div>
         </div>
         <div className="sp-kpi">
-          <div className="sp-kpi-icon" style={{ background: "#fff1de", color: "#b45309" }}>
+          <div className="sp-kpi-icon" style={{ background: "var(--amber-dim)", color: "var(--amber)" }}>
             <Clock size={18} />
           </div>
           <div>
@@ -343,7 +343,7 @@ export default function StaffPayrollPage() {
           </div>
         </div>
         <div className="sp-kpi">
-          <div className="sp-kpi-icon" style={{ background: "#f3e8ff", color: "#7e22ce" }}>
+          <div className="sp-kpi-icon" style={{ background: "var(--purple-dim)", color: "var(--purple)" }}>
             <IndianRupee size={18} />
           </div>
           <div>
@@ -685,25 +685,25 @@ const SP_CSS = `
 .sp-head p { margin: 0; font-size: 13.5px; color: var(--text-tertiary); }
 .sp-head-actions { display: flex; align-items: center; gap: 10px; }
 
-.sp-month-picker { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
-.sp-month-picker input { border: none; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: inherit; outline: none; cursor: pointer; }
+.sp-month-picker { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.sp-month-picker input { border: none; background: transparent !important; box-shadow: none !important; font: inherit; font-size: 13px; font-weight: 600; color: inherit; outline: none; cursor: pointer; }
 
 .sp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
-.sp-kpi { display: flex; align-items: center; gap: 14px; padding: 16px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; }
+.sp-kpi { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-card); }
 .sp-kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
 .sp-kpi-label { font-size: 12px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.03em; }
 .sp-kpi-val { font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 2px; }
 
 .sp-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.sp-search { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px; height: 40px; padding: 0 14px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 12px; }
-.sp-search input { border: none; background: transparent; width: 100%; outline: none; font-size: 13.5px; }
-.sp-filters select { height: 40px; padding: 0 14px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 12px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; cursor: pointer; }
+.sp-search { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px; height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--text-tertiary); }
+.sp-search input { border: none; background: transparent !important; box-shadow: none !important; width: 100%; outline: none; font-size: 13.5px; color: var(--text-primary); }
+.sp-filters select { height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; cursor: pointer; }
 
-.sp-card { background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; overflow: hidden; }
-.sp-table-head { display: grid; grid-template-columns: minmax(220px, 1.8fr) 130px 170px 120px 140px 110px 150px; align-items: center; gap: 14px; padding: 12px 18px; background: #f8fafc; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); border-bottom: 1px solid var(--separator, #e5e7eb); }
-.sp-row { display: grid; grid-template-columns: minmax(220px, 1.8fr) 130px 170px 120px 140px 110px 150px; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--separator, #f1f5f9); font-size: 13.5px; }
+.sp-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-card); }
+.sp-table-head { display: grid; grid-template-columns: minmax(220px, 1.8fr) 130px 170px 120px 140px 110px 150px; align-items: center; gap: 14px; padding: 12px 18px; background: var(--surface-2); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); border-bottom: 1px solid var(--border); }
+.sp-row { display: grid; grid-template-columns: minmax(220px, 1.8fr) 130px 170px 120px 140px 110px 150px; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .sp-row:last-child { border-bottom: none; }
-.sp-row:hover { background: #fafbfc; }
+.sp-row:hover { background: var(--fill); }
 
 .sp-who { display: flex; align-items: center; gap: 12px; }
 .sp-name { font-weight: 650; color: var(--text-primary); }
@@ -711,40 +711,40 @@ const SP_CSS = `
 
 .sp-amount { font-weight: 600; color: var(--text-secondary); }
 .sp-comm { display: flex; flex-direction: column; }
-.sp-comm-val { font-weight: 650; color: #166534; font-size: 13px; }
+.sp-comm-val { font-weight: 650; color: var(--green); font-size: 13px; }
 .sp-comm-sub { font-size: 11px; color: var(--text-tertiary); }
-.sp-deduct { color: #dc2626; font-weight: 600; }
+.sp-deduct { color: var(--red); font-weight: 600; }
 .sp-net { font-weight: 750; color: var(--text-primary); font-size: 14.5px; }
 
 .sp-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; font-size: 11.5px; font-weight: 700; }
-.sp-badge--paid { background: #e8f5e9; color: #2e7d32; }
-.sp-badge--pending { background: #fff8e1; color: #b45309; }
+.sp-badge--paid { background: var(--green-dim); color: var(--green); }
+.sp-badge--pending { background: var(--amber-dim); color: var(--amber); }
 
 .sp-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.sp-slip-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border: 1px solid var(--separator, #e5e7eb); border-radius: 8px; background: #fff; font-size: 12px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
-.sp-slip-btn:hover { background: #f8fafc; color: var(--text-primary); }
-.sp-icon-btn { width: 30px; height: 30px; border: 1px solid var(--separator, #e5e7eb); border-radius: 8px; background: #fff; display: grid; place-items: center; color: var(--text-tertiary); cursor: pointer; }
-.sp-icon-btn:hover { color: var(--text-primary); background: #f8fafc; }
+.sp-slip-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.sp-slip-btn:hover { background: var(--surface-3); color: var(--text-primary); }
+.sp-icon-btn { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; color: var(--text-tertiary); cursor: pointer; }
+.sp-icon-btn:hover { color: var(--text-primary); background: var(--surface-3); }
 
 .sp-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 48px 20px; color: var(--text-tertiary); }
 
-.sp-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(4px); }
-.sp-modal { background: #fff; width: 90%; max-width: 500px; border-radius: 20px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
-.sp-modal-title { font-size: 18px; font-weight: 750; margin-bottom: 4px; }
+.sp-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.52); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(4px); }
+.sp-modal { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); width: 90%; max-width: 500px; border-radius: 20px; padding: 24px; box-shadow: var(--shadow-lg); }
+.sp-modal-title { font-size: 18px; font-weight: 750; margin-bottom: 4px; color: var(--text-primary); }
 .sp-modal-sub { font-size: 13px; color: var(--text-tertiary); margin: 0 0 16px; }
 .sp-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sp-form-grid label { font-size: 12px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 4px; }
-.sp-modal-calc { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; padding: 12px 16px; background: #f8fafc; border-radius: 12px; font-size: 13.5px; }
-.sp-modal-calc strong { font-size: 16px; color: #166534; }
+.sp-modal-calc { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; padding: 12px 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; font-size: 13.5px; color: var(--text-primary); }
+.sp-modal-calc strong { font-size: 16px; color: var(--green); }
 .sp-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
-.sp-payslip-card { background: #fff; width: 92%; max-width: 600px; border-radius: 20px; padding: 28px; box-shadow: 0 24px 48px rgba(0,0,0,0.2); }
-.sp-payslip-head { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 1.5px dashed var(--separator, #e5e7eb); margin-bottom: 18px; }
-.sp-payslip-emp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; margin-bottom: 20px; }
+.sp-payslip-card { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); width: 92%; max-width: 600px; border-radius: 20px; padding: 28px; box-shadow: var(--shadow-lg); }
+.sp-payslip-head { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 1.5px dashed var(--border-mid); margin-bottom: 18px; }
+.sp-payslip-emp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px; margin-bottom: 20px; color: var(--text-primary); }
 .sp-payslip-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 20px; }
-.sp-payslip-table th, .sp-payslip-table td { padding: 8px 10px; text-align: left; border: 1px solid #e2e8f0; }
-.sp-payslip-table th { background: #f8fafc; font-size: 12px; font-weight: 700; }
-.sp-payslip-net { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: #e8f5e9; border-radius: 12px; font-size: 15px; font-weight: 700; color: #166534; }
+.sp-payslip-table th, .sp-payslip-table td { padding: 8px 10px; text-align: left; border: 1px solid var(--border); color: var(--text-primary); }
+.sp-payslip-table th { background: var(--surface-2); font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+.sp-payslip-net { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: var(--green-dim); border-radius: 12px; font-size: 15px; font-weight: 700; color: var(--green); }
 .sp-payslip-net strong { font-size: 20px; }
 
 @media (max-width: 1000px) {

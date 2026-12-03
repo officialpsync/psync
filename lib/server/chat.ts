@@ -4,6 +4,33 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+const SHORT_ATTACHMENT_TYPES: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "audio/mp3": "audio/mpeg",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "application/docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "application/xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "application/pptx",
+  "application/vnd.ms-excel": "application/xls",
+  "application/vnd.ms-powerpoint": "application/ppt",
+  "application/x-zip-compressed": "application/zip",
+};
+
+/**
+ * Normalizes a MIME or attachment type to fit chat_messages.attachment_type (VARCHAR(20))
+ * without truncating long Office MIME strings mid-word.
+ */
+export function normalizeChatAttachmentType(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.split(";")[0].trim().toLowerCase();
+  if (!clean) return null;
+  const mapped = SHORT_ATTACHMENT_TYPES[clean] || clean;
+  if (mapped.length <= 20) return mapped;
+  if (mapped.startsWith("image/")) return "image";
+  if (mapped.startsWith("video/")) return "video";
+  if (mapped.startsWith("audio/")) return "audio";
+  return "file";
+}
+
 export async function ensureChatConversation(
   db: SupabaseClient,
   orgId: string,

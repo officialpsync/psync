@@ -1,11 +1,11 @@
 // app/api/portal/chat/upload/route.ts
-// Multipart server-proxy upload to Cloudflare R2 for member chat images.
+// Multipart server-proxy upload to Cloudflare R2 for member chat files & images.
 // Acts as a CORS-proof fallback when direct browser PUT to R2 is blocked.
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
 import { resolvePortalMember } from "@/lib/server/portalMember";
-import { uploadChatImageBufferToR2 } from "@/lib/server/r2Chat";
+import { uploadChatFileBufferToR2 } from "@/lib/server/r2Chat";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -24,10 +24,11 @@ export async function POST(req: NextRequest) {
     const memberId = String(form.get("memberId") || form.get("m") || "").trim();
     const phone = String(form.get("phone") || "").trim();
     const file = form.get("file");
+    const explicitFileName = String(form.get("fileName") || "").trim();
 
     if ((!memberId && !phone) || !(file instanceof Blob)) {
       return NextResponse.json(
-        { ok: false, error: "memberId and image file are required." },
+        { ok: false, error: "memberId and file are required." },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -41,18 +42,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const blobName = "name" in file && typeof (file as File).name === "string" ? (file as File).name : "";
+    const fileName = explicitFileName || blobName || null;
+
     const buf = new Uint8Array(await file.arrayBuffer());
-    const result = await uploadChatImageBufferToR2({
+    const result = await uploadChatFileBufferToR2({
       orgId: member.org_id,
       memberId: member.id,
-      contentType: file.type || "image/jpeg",
+      contentType: file.type || "",
       body: buf,
+      fileName,
     });
 
     return NextResponse.json({ ok: true, ...result }, { status: 200, headers: CORS_HEADERS });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Failed to upload image to Cloudflare R2";
-    const status = message.includes("Only ") || message.includes("too large") || message.includes("empty") ? 400 : 500;
+    const message = err instanceof Error ? err.message : "Failed to upload file to Cloudflare R2";
+    const status =
+      message.includes("Only ") ||
+      message.includes("Unsupported") ||
+      message.includes("too large") ||
+      message.includes("empty")
+        ? 400
+        : 500;
     return NextResponse.json({ ok: false, error: message }, { status, headers: CORS_HEADERS });
   }
 }

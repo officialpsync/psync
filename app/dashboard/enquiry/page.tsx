@@ -346,10 +346,10 @@ export default function EnquiryPage() {
 
   // Priority Styles
   const priorityBadges: Record<TicketPriority, { bg: string; color: string; label: string }> = {
-    urgent: { bg: "rgba(239, 68, 68, 0.12)", color: "#dc2626", label: "Urgent" },
-    high: { bg: "rgba(249, 115, 22, 0.12)", color: "#ea580c", label: "High" },
-    medium: { bg: "rgba(59, 130, 246, 0.12)", color: "#2563eb", label: "Medium" },
-    low: { bg: "rgba(107, 114, 128, 0.12)", color: "#4b5563", label: "Low" },
+    urgent: { bg: "var(--red-dim)", color: "var(--red)", label: "Urgent" },
+    high: { bg: "var(--amber-dim)", color: "var(--amber)", label: "High" },
+    medium: { bg: "var(--accent-dim)", color: "var(--accent)", label: "Medium" },
+    low: { bg: "var(--fill)", color: "var(--text-secondary)", label: "Low" },
   };
 
   return (
@@ -906,8 +906,8 @@ export default function EnquiryPage() {
 
       {/* MODAL 1: RAISE A TICKET (WITH IMAGE UPLOAD) */}
       {isTicketModalOpen && (
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div style={{ backgroundColor: "var(--card-bg, #ffffff)", borderRadius: 16, width: "100%", maxWidth: 580, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ backgroundColor: "var(--surface, #ffffff)", border: "1px solid var(--border)", borderRadius: 16, width: "100%", maxWidth: 580, maxHeight: "90vh", overflowY: "auto", boxShadow: "var(--shadow-lg)" }}>
             <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--border-color, #e5e7eb)", display: "flex", justifyContent: "space-between", alignItems: "center", position: "sticky", top: 0, backgroundColor: "var(--card-bg, #ffffff)", zIndex: 2 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: "#3b82f6", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -1138,8 +1138,8 @@ export default function EnquiryPage() {
 
       {/* MODAL 2: NEED RENEWAL SUPPORT */}
       {isRenewalModalOpen && (
-        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div style={{ backgroundColor: "var(--card-bg, #ffffff)", borderRadius: 16, width: "100%", maxWidth: 540, boxShadow: "0 20px 40px rgba(0,0,0,0.2)", overflow: "hidden" }}>
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ backgroundColor: "var(--surface, #ffffff)", border: "1px solid var(--border)", borderRadius: 16, width: "100%", maxWidth: 540, boxShadow: "var(--shadow-lg)", overflow: "hidden" }}>
             <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--border-color, #e5e7eb)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: "#6366f1", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -1364,13 +1364,13 @@ export default function EnquiryPage() {
                 width: 32,
                 height: 32,
                 borderRadius: 16,
-                backgroundColor: "#ffffff",
-                border: "none",
+                backgroundColor: "var(--surface)",
+                border: "1px solid var(--border-mid)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: "pointer",
-                color: "#111827",
+                color: "var(--text-primary)",
                 boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
               }}
             >

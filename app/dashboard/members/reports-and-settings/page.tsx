@@ -1024,7 +1024,7 @@ function MemberReportsAndSettingsContent() {
                           </td>
                           <td>
                             {dues > 0 ? (
-                              <span style={{ color: "#e11d48", fontWeight: 600 }}>{formatINR(dues)}</span>
+                              <span style={{ color: "var(--red)", fontWeight: 600 }}>{formatINR(dues)}</span>
                             ) : (
                               <span style={{ color: "var(--text-tertiary)" }}>Cleared</span>
                             )}
@@ -1760,12 +1760,12 @@ const CSS = `
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 24px;
-  border-bottom: 1px solid var(--mb-line, #e2e8f0);
+  border-bottom: 1px solid var(--border, #e2e8f0);
   padding-bottom: 16px;
 }
 .mrs-segmented {
   display: inline-flex;
-  background: var(--mb-soft, #f1f5f9);
+  background: var(--surface-2, #f1f5f9);
   padding: 3px;
   border-radius: 8px;
   gap: 2px;
@@ -1805,13 +1805,13 @@ const CSS = `
   font-size: 12px;
   font-weight: 500;
   background: transparent;
-  border: 1px solid var(--mb-line, #e2e8f0);
+  border: 1px solid var(--border, #e2e8f0);
   color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .mrs-period-pill:hover {
-  background: var(--mb-soft, #f1f5f9);
+  background: var(--surface-2, #f1f5f9);
   color: var(--text-primary);
 }
 .mrs-period-pill.active {
@@ -1830,7 +1830,7 @@ const CSS = `
 }
 .mrs-metric-card {
   background: var(--surface, #ffffff);
-  border: 1px solid var(--mb-line, #e2e8f0);
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -1857,10 +1857,10 @@ const CSS = `
   border-radius: 10px;
   text-transform: uppercase;
 }
-.mrs-metric-badge--blue { background: rgba(10, 132, 255, 0.12); color: #0a84ff; }
-.mrs-metric-badge--green { background: rgba(52, 199, 89, 0.12); color: #28a745; }
-.mrs-metric-badge--amber { background: rgba(255, 159, 10, 0.12); color: #d97706; }
-.mrs-metric-badge--purple { background: rgba(175, 82, 222, 0.12); color: #af52de; }
+.mrs-metric-badge--blue { background: var(--accent-dim); color: var(--accent); }
+.mrs-metric-badge--green { background: var(--green-dim); color: var(--green); }
+.mrs-metric-badge--amber { background: var(--amber-dim); color: var(--amber); }
+.mrs-metric-badge--purple { background: var(--purple-dim); color: var(--purple); }
 
 .mrs-metric-main {
   margin-bottom: 8px;
@@ -1880,7 +1880,7 @@ const CSS = `
   font-size: 11px;
   color: var(--text-tertiary);
   margin-top: auto;
-  border-top: 1px dashed var(--mb-line, #e2e8f0);
+  border-top: 1px dashed var(--border, #e2e8f0);
   padding-top: 8px;
 }
 .mrs-link-inline {
@@ -1900,7 +1900,7 @@ const CSS = `
 }
 .mrs-card {
   background: var(--surface, #ffffff);
-  border: 1px solid var(--mb-line, #e2e8f0);
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 12px;
   padding: 20px;
   box-shadow: 0 1px 3px rgba(0,0,0,0.03);
@@ -1927,7 +1927,7 @@ const CSS = `
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--mb-soft, #f1f5f9);
+  background: var(--surface-2, #f1f5f9);
   color: var(--text-secondary);
 }
 .mrs-badge {
@@ -1939,9 +1939,9 @@ const CSS = `
   padding: 3px 8px;
   border-radius: 6px;
 }
-.mrs-badge--blue { background: rgba(10, 132, 255, 0.12); color: #0a84ff; }
-.mrs-badge--amber { background: rgba(255, 159, 10, 0.12); color: #d97706; }
-.mrs-badge--green { background: rgba(52, 199, 89, 0.12); color: #28a745; }
+.mrs-badge--blue { background: var(--accent-dim); color: var(--accent); }
+.mrs-badge--amber { background: var(--amber-dim); color: var(--amber); }
+.mrs-badge--green { background: var(--green-dim); color: var(--green); }
 
 .mrs-chart-wrap {
   width: 100%;
@@ -1980,7 +1980,7 @@ const CSS = `
 }
 .mrs-seg {
   display: inline-flex;
-  background: var(--mb-soft, #f1f5f9);
+  background: var(--surface-2, #f1f5f9);
   padding: 3px;
   border-radius: 8px;
   gap: 2px;
@@ -2002,6 +2002,13 @@ const CSS = `
   background: var(--surface, #ffffff);
   color: var(--text-primary);
   box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+}
+html[data-theme="dark"] .mrs-seg button.active,
+html.dark .mrs-seg button.active,
+html[data-theme="dark"] .mrs-segmented-item.active,
+html.dark .mrs-segmented-item.active {
+  background: var(--surface-3);
+  color: var(--text-primary);
 }
 
 .mrs-search-box {
@@ -2050,10 +2057,10 @@ const CSS = `
   margin-top: 8px;
 }
 .mrs-transfer-card {
-  border: 1px solid var(--mb-line, #e2e8f0);
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 10px;
   padding: 18px;
-  background: var(--mb-soft, #f8fafc);
+  background: var(--surface-2, #f8fafc);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -2126,12 +2133,12 @@ const CSS = `
   font-weight: 600;
   text-transform: uppercase;
   color: var(--text-tertiary);
-  border-bottom: 1px solid var(--mb-line, #e2e8f0);
-  background: var(--mb-soft, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--surface-2, #f8fafc);
 }
 .mrs-table td {
   padding: 10px 16px;
-  border-bottom: 1px solid var(--mb-line, #e2e8f0);
+  border-bottom: 1px solid var(--border, #e2e8f0);
   color: var(--text-primary);
   vertical-align: middle;
 }
@@ -2166,10 +2173,10 @@ const CSS = `
   display: inline-flex;
   align-items: center;
 }
-.mrs-tag--red { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
-.mrs-tag--amber { background: rgba(245, 158, 11, 0.12); color: #d97706; }
-.mrs-tag--green { background: rgba(34, 197, 94, 0.12); color: #16a34a; }
-.mrs-tag--gray { background: rgba(100, 116, 139, 0.12); color: #64748b; }
+.mrs-tag--red { background: var(--red-dim); color: var(--red); }
+.mrs-tag--amber { background: var(--amber-dim); color: var(--amber); }
+.mrs-tag--green { background: var(--green-dim); color: var(--green); }
+.mrs-tag--gray { background: var(--fill); color: var(--text-secondary); }
 
 .mrs-btn-icon {
   display: inline-flex;
@@ -2178,8 +2185,8 @@ const CSS = `
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background: var(--mb-soft, #f1f5f9);
-  color: #16a34a;
+  background: var(--surface-2, #f1f5f9);
+  color: var(--green);
   text-decoration: none;
   transition: all 0.15s ease;
 }
@@ -2197,12 +2204,12 @@ const CSS = `
   border-radius: 50%;
   font-size: 11px;
   font-weight: 700;
-  background: var(--mb-soft, #f1f5f9);
+  background: var(--surface-2, #f1f5f9);
   color: var(--text-secondary);
 }
-.mrs-rank-badge--1 { background: #fef3c7; color: #b45309; }
-.mrs-rank-badge--2 { background: #e2e8f0; color: #475569; }
-.mrs-rank-badge--3 { background: #fed7aa; color: #c2410c; }
+.mrs-rank-badge--1 { background: var(--amber-dim); color: var(--amber); }
+.mrs-rank-badge--2 { background: var(--fill-2); color: var(--text-primary); }
+.mrs-rank-badge--3 { background: rgba(234, 88, 12, 0.16); color: #ea580c; }
 
 /* Settings Form Styles */
 .mrs-settings-content {
@@ -2257,8 +2264,8 @@ const CSS = `
   gap: 12px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: var(--mb-soft, #f8fafc);
-  border: 1px solid var(--mb-line, #e2e8f0);
+  background: var(--surface-2, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
   cursor: pointer;
 }
 .mrs-toggle-item input[type="checkbox"] {
