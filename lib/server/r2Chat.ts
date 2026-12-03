@@ -1,9 +1,10 @@
 // lib/server/r2Chat.ts
-// Server-side Cloudflare R2 helpers for chat image sharing.
+// Server-side Cloudflare R2 helpers for chat file & image sharing.
 
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { s3 } from "@/lib/s3";
+import { normalizeChatAttachmentType } from "@/lib/server/chat";
 
 export const ALLOWED_CHAT_IMAGE_TYPES: Record<string, { ext: string; maxMb: number }> = {
   "image/jpeg": { ext: "jpg", maxMb: 10 },
@@ -15,25 +16,106 @@ export const ALLOWED_CHAT_IMAGE_TYPES: Record<string, { ext: string; maxMb: numb
   "image/heif": { ext: "heif", maxMb: 10 },
 };
 
-export function normalizeChatImageMime(raw: string | null | undefined): string {
+export const ALLOWED_CHAT_FILE_TYPES: Record<string, { ext: string; maxMb: number }> = {
+  ...ALLOWED_CHAT_IMAGE_TYPES,
+  "video/mp4": { ext: "mp4", maxMb: 50 },
+  "video/webm": { ext: "webm", maxMb: 50 },
+  "video/quicktime": { ext: "mov", maxMb: 50 },
+  "audio/mpeg": { ext: "mp3", maxMb: 25 },
+  "audio/mp3": { ext: "mp3", maxMb: 25 },
+  "audio/mp4": { ext: "m4a", maxMb: 25 },
+  "audio/aac": { ext: "aac", maxMb: 25 },
+  "audio/wav": { ext: "wav", maxMb: 25 },
+  "audio/ogg": { ext: "ogg", maxMb: 25 },
+  "audio/webm": { ext: "weba", maxMb: 25 },
+  "application/pdf": { ext: "pdf", maxMb: 20 },
+  "text/plain": { ext: "txt", maxMb: 10 },
+  "text/csv": { ext: "csv", maxMb: 10 },
+  "application/msword": { ext: "doc", maxMb: 20 },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { ext: "docx", maxMb: 20 },
+  "application/vnd.ms-excel": { ext: "xls", maxMb: 20 },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { ext: "xlsx", maxMb: 20 },
+  "application/vnd.ms-powerpoint": { ext: "ppt", maxMb: 20 },
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": { ext: "pptx", maxMb: 20 },
+  "application/zip": { ext: "zip", maxMb: 25 },
+  "application/x-zip-compressed": { ext: "zip", maxMb: 25 },
+};
+
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  heic: "image/heic",
+  heif: "image/heif",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  pdf: "application/pdf",
+  txt: "text/plain",
+  csv: "text/csv",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  zip: "application/zip",
+};
+
+export function normalizeChatImageMime(raw: string | null | undefined, fileName?: string | null): string {
   const clean = String(raw || "").split(";")[0].trim().toLowerCase();
   if (clean === "image/jpg") return "image/jpeg";
+  if (clean && clean !== "application/octet-stream") return clean;
+  if (fileName) {
+    const ext = String(fileName).split(".").pop()?.trim().toLowerCase() || "";
+    if (EXT_TO_MIME[ext]) return EXT_TO_MIME[ext];
+  }
   return clean;
 }
 
-export function validateChatImage(contentType: string, size: number) {
-  const normalized = normalizeChatImageMime(contentType);
-  const rule = ALLOWED_CHAT_IMAGE_TYPES[normalized];
+export function sanitizeChatFileName(fileName: string | null | undefined, ext: string): string {
+  const uuid = crypto.randomUUID();
+  if (!fileName) return `${uuid}.${ext}`;
+  const rawBase = String(fileName)
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/\.[^.]+$/, "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return rawBase ? `${uuid}-${rawBase}.${ext}` : `${uuid}.${ext}`;
+}
+
+export function validateChatFile(contentType: string, size: number, fileName?: string | null) {
+  const normalized = normalizeChatImageMime(contentType, fileName);
+  const rule = ALLOWED_CHAT_FILE_TYPES[normalized];
   if (!rule) {
-    throw new Error("Only JPG, PNG, WebP, GIF, or HEIC images are allowed in chat.");
+    throw new Error(
+      "Unsupported file type. Allowed: images, videos (MP4/WebM/MOV), audio, PDF, Word, Excel, PowerPoint, TXT, CSV, or ZIP."
+    );
   }
   if (!Number.isFinite(size) || size <= 0) {
-    throw new Error("Image file cannot be empty.");
+    throw new Error("File cannot be empty.");
   }
   if (size > rule.maxMb * 1024 * 1024) {
-    throw new Error(`Image is too large. Max size allowed is ${rule.maxMb} MB.`);
+    throw new Error(`File is too large. Max size allowed is ${rule.maxMb} MB.`);
   }
-  return { contentType: normalized, rule };
+  return {
+    contentType: normalized,
+    attachmentType: normalizeChatAttachmentType(normalized) || "file",
+    rule,
+  };
+}
+
+export function validateChatImage(contentType: string, size: number) {
+  return validateChatFile(contentType, size);
 }
 
 function resolveR2Config() {
@@ -50,20 +132,23 @@ function resolveR2Config() {
   return { bucket, publicBase };
 }
 
-export async function createChatImagePresignedUrl({
+export async function createChatFilePresignedUrl({
   orgId,
   memberId,
   contentType,
   size,
+  fileName,
 }: {
   orgId: string;
   memberId: string;
   contentType: string;
   size: number;
+  fileName?: string | null;
 }) {
-  const { contentType: normalized, rule } = validateChatImage(contentType, size);
+  const { contentType: normalized, attachmentType, rule } = validateChatFile(contentType, size, fileName);
   const { bucket, publicBase } = resolveR2Config();
-  const key = `${orgId}/chat/${memberId}/${crypto.randomUUID()}.${rule.ext}`;
+  const safeName = sanitizeChatFileName(fileName, rule.ext);
+  const key = `${orgId}/chat/${memberId}/${safeName}`;
 
   const uploadUrl = await getSignedUrl(
     s3,
@@ -77,23 +162,30 @@ export async function createChatImagePresignedUrl({
   );
 
   const publicUrl = publicBase ? `${publicBase}/${key}` : key;
-  return { uploadUrl, publicUrl, key, contentType: normalized };
+  return { uploadUrl, publicUrl, key, contentType: normalized, attachmentType };
 }
 
-export async function uploadChatImageBufferToR2({
+export async function uploadChatFileBufferToR2({
   orgId,
   memberId,
   contentType,
   body,
+  fileName,
 }: {
   orgId: string;
   memberId: string;
   contentType: string;
   body: Uint8Array;
+  fileName?: string | null;
 }) {
-  const { contentType: normalized, rule } = validateChatImage(contentType, body.byteLength);
+  const { contentType: normalized, attachmentType, rule } = validateChatFile(
+    contentType,
+    body.byteLength,
+    fileName
+  );
   const { bucket, publicBase } = resolveR2Config();
-  const key = `${orgId}/chat/${memberId}/${crypto.randomUUID()}.${rule.ext}`;
+  const safeName = sanitizeChatFileName(fileName, rule.ext);
+  const key = `${orgId}/chat/${memberId}/${safeName}`;
 
   await s3.send(
     new PutObjectCommand({
@@ -106,5 +198,8 @@ export async function uploadChatImageBufferToR2({
   );
 
   const publicUrl = publicBase ? `${publicBase}/${key}` : key;
-  return { publicUrl, key, contentType: normalized };
+  return { publicUrl, key, contentType: normalized, attachmentType };
 }
+
+export const createChatImagePresignedUrl = createChatFilePresignedUrl;
+export const uploadChatImageBufferToR2 = uploadChatFileBufferToR2;

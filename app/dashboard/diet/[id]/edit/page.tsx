@@ -206,7 +206,7 @@ export default function EditDietPlanPage() {
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                style={{ height: 42, colorScheme: "light" }}
+                style={{ height: 42 }}
               />
             </div>
             <div className="ps-field">

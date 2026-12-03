@@ -278,8 +278,8 @@ export function DietPlanBuilder({ member: selectedMember }: { member: Member & {
                 marginBottom: 16,
                 padding: "12px 16px",
                 borderRadius: 12,
-                background: "var(--surface-2, #fafbfc)",
-                border: "1px solid var(--dt-line)",
+                background: "var(--surface-2)",
+                border: "1px solid var(--dt-line, var(--separator))",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -288,7 +288,7 @@ export function DietPlanBuilder({ member: selectedMember }: { member: Member & {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(255, 149, 0, 0.15)", color: "#d97706", display: "grid", placeItems: "center" }}>
+                <span style={{ width: 36, height: 36, borderRadius: 10, background: "var(--amber-dim)", color: "var(--amber)", display: "grid", placeItems: "center" }}>
                   <Flame size={18} />
                 </span>
                 <div>

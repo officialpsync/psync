@@ -531,7 +531,7 @@ function WorkoutQuestionnaireModal({
 
         <div className="ps-sheet-body" style={{ display: "flex", flexDirection: "column", gap: 20, padding: "20px 24px" }}>
           {error && (
-            <div style={{ padding: "12px 14px", borderRadius: 10, background: "rgba(239, 68, 68, 0.12)", color: "#ef4444", border: "1px solid rgba(239, 68, 68, 0.25)", fontSize: 13, fontWeight: 600 }}>
+            <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--red-fill, rgba(239, 68, 68, 0.12))", color: "var(--red, #ef4444)", border: "1px solid var(--red-dim, rgba(239, 68, 68, 0.25))", fontSize: 13, fontWeight: 600 }}>
               {error}
             </div>
           )}
@@ -546,7 +546,7 @@ function WorkoutQuestionnaireModal({
                   {[member.weight_kg ? `${member.weight_kg} kg` : null, member.sex ? member.sex : null, member.primary_goal ? `Goal: ${member.primary_goal}` : null].filter(Boolean).join(" · ")}
                 </div>
               </div>
-              <span style={{ fontSize: 11, background: "rgba(124, 58, 237, 0.12)", color: "#7c3aed", padding: "3px 8px", borderRadius: 6, fontWeight: 700 }}>
+              <span style={{ fontSize: 11, background: "var(--purple-fill, rgba(124, 58, 237, 0.12))", color: "var(--purple, #7c3aed)", padding: "3px 8px", borderRadius: 6, fontWeight: 700 }}>
                 Auto-syncing Profile
               </span>
             </div>
@@ -671,9 +671,9 @@ function WorkoutQuestionnaireModal({
                     style={{
                       padding: "6px 12px",
                       borderRadius: 16,
-                      border: active ? "1.5px solid #7c3aed" : "1px solid var(--wk-line)",
-                      background: active ? "#7c3aed" : "var(--surface, #fff)",
-                      color: active ? "#fff" : "var(--text-secondary)",
+                      border: active ? "1.5px solid var(--purple, #7c3aed)" : "1px solid var(--wk-line)",
+                      background: active ? "var(--purple, #7c3aed)" : "var(--surface, #fff)",
+                      color: active ? "var(--accent-fg, #fff)" : "var(--text-secondary)",
                       fontWeight: 650,
                       fontSize: 12.5,
                       cursor: "pointer",
@@ -702,9 +702,9 @@ function WorkoutQuestionnaireModal({
                     style={{
                       padding: "8px 12px",
                       borderRadius: 9,
-                      border: active ? "1.5px solid #d97706" : "1px solid var(--wk-line)",
-                      background: active ? "rgba(217, 119, 6, 0.1)" : "var(--surface, #fff)",
-                      color: active ? "#d97706" : "var(--text-secondary)",
+                      border: active ? "1.5px solid var(--amber, #d97706)" : "1px solid var(--wk-line)",
+                      background: active ? "var(--amber-fill, rgba(217, 119, 6, 0.1))" : "var(--surface, #fff)",
+                      color: active ? "var(--amber, #d97706)" : "var(--text-secondary)",
                       fontWeight: 600,
                       fontSize: 12,
                       cursor: "pointer",
@@ -738,7 +738,7 @@ function WorkoutQuestionnaireModal({
         <div className="ps-sheet-footer" style={{ padding: "16px 24px", background: "var(--surface-2, #fafbfe)", borderTop: "1px solid var(--wk-line)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div>
             {loading && (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "#7c3aed", fontWeight: 650 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--purple, #7c3aed)", fontWeight: 650 }}>
                 <Loader2 size={16} className="ps-spin" /> {stepText}
               </span>
             )}
@@ -1616,7 +1616,7 @@ const PB_CSS = `
 .pb-card--member { overflow: visible; }
 .pb-card--member::before { border-radius: 18px 18px 0 0; }
 .pb-member-option { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--separator); background: transparent; cursor: pointer; text-align: left; }
-.pb-member-option:hover, .pb-member-option:focus-visible { background: var(--surface-2, #f5f6f9); }
+.pb-member-option:hover, .pb-member-option:focus-visible { background: var(--fill, #f5f6f9); }
 .pb-member-error { margin: 8px 0 0; color: var(--text-secondary); font-size: 13px; }
 .pb-main .pb-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, var(--g1), var(--g2)); }
 .pb-card-h { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
@@ -1644,7 +1644,7 @@ const PB_CSS = `
 .pb-day[aria-pressed="true"] { border-color: transparent; background: linear-gradient(135deg, var(--g1), var(--g2)); color: #fff; box-shadow: 0 8px 18px -10px var(--g2); }
 .pb-day[aria-pressed="true"] small, .pb-day[aria-pressed="true"] span { color: rgba(255,255,255,0.85); }
 .pb-day[aria-pressed="true"] .pb-day-done { background: rgba(255,255,255,0.25); color: #fff; }
-.pb-add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 54px; margin-top: 10px; border: 1.5px dashed #c9cfda; border-radius: 14px; background: var(--gs); font: inherit; font-size: 14px; font-weight: 650; color: var(--gt); cursor: pointer; transition: border-color 150ms; }
+.pb-add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 54px; margin-top: 10px; border: 1.5px dashed var(--border-strong, #c9cfda); border-radius: 14px; background: var(--gs); font: inherit; font-size: 14px; font-weight: 650; color: var(--gt); cursor: pointer; transition: border-color 150ms; }
 .pb-add:hover { border-color: var(--g1); }
 .pb-add span { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--g1), var(--g2)); }
 
@@ -1667,7 +1667,7 @@ const PB_CSS = `
 .pb-split > div { display: grid; grid-template-columns: 92px minmax(0, 1fr) 24px; align-items: center; gap: 8px; font-size: 13px; }
 .pb-split > div > span:first-child { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .pb-split > div > span:first-child i { width: 8px; height: 8px; border-radius: 50%; }
-.pb-track { height: 6px; border-radius: 4px; background: #f0f1f4; overflow: hidden; }
+.pb-track { height: 6px; border-radius: 4px; background: var(--fill-2, #f0f1f4); overflow: hidden; }
 .pb-track i { display: block; height: 100%; border-radius: 4px; }
 .pb-split b { text-align: right; font-variant-numeric: tabular-nums; }
 .pb-side-actions { display: flex; gap: 8px; }

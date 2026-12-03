@@ -307,7 +307,7 @@ function StaffReportsAndSettingsContent() {
           {/* Real KPIs */}
           <div className="srs-kpis">
             <div className="srs-kpi">
-              <div className="srs-kpi-icon" style={{ background: "#e8f1ff", color: "#0a66d6" }}>
+              <div className="srs-kpi-icon" style={{ background: "var(--accent-dim)", color: "var(--accent)" }}>
                 <Users size={18} />
               </div>
               <div>
@@ -318,7 +318,7 @@ function StaffReportsAndSettingsContent() {
             </div>
 
             <div className="srs-kpi">
-              <div className="srs-kpi-icon" style={{ background: "#e6f6ec", color: "#1f8a3b" }}>
+              <div className="srs-kpi-icon" style={{ background: "var(--green-dim)", color: "var(--green)" }}>
                 <CheckCircle2 size={18} />
               </div>
               <div>
@@ -329,7 +329,7 @@ function StaffReportsAndSettingsContent() {
             </div>
 
             <div className="srs-kpi">
-              <div className="srs-kpi-icon" style={{ background: "#fff1de", color: "#b45309" }}>
+              <div className="srs-kpi-icon" style={{ background: "var(--amber-dim)", color: "var(--amber)" }}>
                 <Award size={18} />
               </div>
               <div>
@@ -340,7 +340,7 @@ function StaffReportsAndSettingsContent() {
             </div>
 
             <div className="srs-kpi">
-              <div className="srs-kpi-icon" style={{ background: "#f3e8ff", color: "#7e22ce" }}>
+              <div className="srs-kpi-icon" style={{ background: "var(--purple-dim)", color: "var(--purple)" }}>
                 <Calendar size={18} />
               </div>
               <div>
@@ -629,41 +629,42 @@ const SRS_CSS = `
 .srs-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .srs-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
-.srs-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }
+.srs-segmented { display: inline-flex; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; gap: 4px; }
 .srs-segmented-item { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border: none; border-radius: 9px; background: transparent; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; transition: all 140ms ease; }
-.srs-segmented-item.active { background: #fff; color: var(--text-primary); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.srs-segmented-item.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-sm); }
+html[data-theme="dark"] .srs-segmented-item.active, html.dark .srs-segmented-item.active { background: var(--surface-3); }
 
 .srs-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
-.srs-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; }
+.srs-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-card); }
 .srs-kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
 .srs-kpi-label { font-size: 12px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.03em; }
 .srs-kpi-val { font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 2px; }
 .srs-kpi-sub { font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
 
 .srs-charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.srs-card { background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; padding: 20px; }
+.srs-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
 .srs-card-title { font-size: 15px; font-weight: 750; display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
 .srs-card-sub { font-size: 12.5px; color: var(--text-tertiary); margin: 4px 0 16px; }
 
 .srs-empty-box { display: flex; align-items: center; justify-content: center; height: 200px; color: var(--text-tertiary); font-size: 13.5px; text-align: center; }
 
 .srs-trainers-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-.srs-trainer-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: #f8fafc; border-radius: 12px; }
+.srs-trainer-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; }
 .srs-rank { font-size: 12px; font-weight: 800; color: var(--text-tertiary); width: 20px; }
 
 .srs-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .srs-form-row { margin-bottom: 14px; }
 .srs-form-row label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 6px; }
-.srs-form-row select { width: 100%; height: 38px; padding: 0 12px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; }
+.srs-form-row select { width: 100%; height: 38px; padding: 0 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-primary); outline: none; }
 .srs-time-range { display: flex; align-items: center; gap: 8px; }
-.srs-time-range input { height: 36px; padding: 0 10px; border: 1px solid var(--separator, #e5e7eb); border-radius: 8px; font-size: 13px; font-weight: 600; }
+.srs-time-range input { height: 36px; padding: 0 10px; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-weight: 600; }
 .srs-time-range span { font-size: 12px; color: var(--text-tertiary); }
 
-.srs-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f1f5f9; gap: 16px; }
+.srs-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); gap: 16px; }
 .srs-toggle-row:last-child { border-bottom: none; }
 .srs-toggle-row strong { font-size: 13.5px; display: block; color: var(--text-primary); }
 .srs-toggle-row p { font-size: 12px; color: var(--text-tertiary); margin: 2px 0 0; }
-.srs-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #0a84ff; cursor: pointer; }
+.srs-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 
 @media (max-width: 960px) {
   .srs-charts-grid, .srs-settings-grid { grid-template-columns: 1fr; }

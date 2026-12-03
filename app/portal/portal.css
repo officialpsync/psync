@@ -50,6 +50,10 @@
   justify-content: space-between;
   border-bottom: 1px solid var(--separator);
 }
+html[data-theme="dark"] .portal-header,
+html.dark .portal-header {
+  background: rgba(13, 15, 20, 0.86);
+}
 
 .portal-brand {
   display: flex;
@@ -114,7 +118,7 @@
   align-items: center;
   gap: 6px;
   background: var(--text-primary);
-  color: #fff;
+  color: var(--bg);
   border: none;
   padding: 6px 12px;
   border-radius: 999px;
@@ -183,6 +187,10 @@
   align-items: center;
   padding: 6px 8px calc(env(safe-area-inset-bottom, 0px) + 6px);
   pointer-events: auto;
+}
+html[data-theme="dark"] .portal-nav-inner,
+html.dark .portal-nav-inner {
+  background: rgba(21, 23, 30, 0.90);
 }
 
 .portal-tab-btn {
@@ -264,6 +272,7 @@
 .portal-pass-card {
   background: linear-gradient(135deg, #1c1c1e 0%, #2c2c2e 100%);
   color: #fff;
+  border: 1px solid var(--border);
   border-radius: 22px;
   padding: 18px;
   display: flex;
@@ -570,7 +579,9 @@
 .portal-modal-card {
   width: 100%;
   max-width: 340px;
-  background: #ffffff;
+  background: var(--surface, #ffffff);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
   border-radius: 28px;
   padding: 24px 20px;
   display: flex;
@@ -596,6 +607,7 @@
 .portal-rest-timer {
   background: #1c1c1e;
   color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   padding: 8px 16px;
   display: flex;

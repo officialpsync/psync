@@ -278,7 +278,7 @@ const IG_CSS = `
 .ig-name { display: flex; flex-direction: column; min-width: 0; }
 .ig-name strong { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--text-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ig-name small { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-tertiary); }
-.ig-mine { flex-shrink: 0; height: 20px; padding: 0 8px; border-radius: 10px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--accent); }
+.ig-mine { flex-shrink: 0; height: 20px; padding: 0 8px; border-radius: 10px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; color: var(--accent-fg, #fff); background: var(--accent); }
 .ig-tag { height: 18px; padding: 0 7px; border-radius: 9px; display: inline-flex; align-items: center; font-size: 11px; font-weight: 650; background: var(--accent-dim, #e8f1ff); color: var(--accent, #0a66d6); }
 .ig-group { padding: 3px 9px; border-radius: 8px; background: var(--surface-2, #f2f4f8); font-size: 12.5px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; border: 1px solid var(--border); }
 .ig-num { text-align: right; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }

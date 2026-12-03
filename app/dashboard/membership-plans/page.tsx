@@ -371,12 +371,12 @@ const MPL_CSS = `
 .mpl-card { display: flex; flex-direction: column; background: var(--surface, #fff); border: 1px solid var(--mpl-line); border-radius: 18px; overflow: hidden; transition: box-shadow 160ms, transform 160ms; color: var(--text-primary); }
 .mpl-card:hover { box-shadow: 0 14px 30px -16px rgba(10,60,160,0.4); transform: translateY(-2px); }
 .mpl-card[data-off="true"] { opacity: 0.65; }
-.mpl-card[data-off="true"] .mpl-band { background: linear-gradient(120deg, #8e8e93, #aeaeb2); }
+.mpl-card[data-off="true"] .mpl-band { background: linear-gradient(120deg, #636366, #7c7c80); }
 .mpl-band { display: flex; align-items: center; gap: 8px; height: 54px; padding: 0 14px; color: #fff; background: radial-gradient(160px 80px at 90% -20%, rgba(255,255,255,0.3), transparent 70%), linear-gradient(120deg, #0a66d6, #3c4fe0); }
 .mpl-band-icon { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.3); flex-shrink: 0; }
 .mpl-band-kind { font-size: 12px; font-weight: 650; opacity: 0.92; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mpl-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--surface, #fff); color: #0a66d6; font-size: 11px; font-weight: 750; white-space: nowrap; }
-.mpl-badge--off { color: #6e6e73; }
+.mpl-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--surface, #fff); color: var(--accent); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.mpl-badge--off { color: var(--text-secondary); }
 .mpl-body { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
 .mpl-body h3 { margin: 0; font-size: 16.5px; font-weight: 720; letter-spacing: -0.015em; color: var(--text-primary); }
 .mpl-price { font-size: 28px; font-weight: 790; letter-spacing: -0.03em; color: var(--text-primary); }

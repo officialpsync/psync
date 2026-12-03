@@ -36,7 +36,7 @@ export function PortalHeader({ member, gymOccupancy, onOpenQR, onLogout }: Porta
                   gap: 4,
                   marginLeft: 8,
                   fontSize: "0.75rem",
-                  color: "#a1f432",
+                  color: "var(--green)",
                   fontWeight: 600,
                 }}
               >
@@ -46,8 +46,8 @@ export function PortalHeader({ member, gymOccupancy, onOpenQR, onLogout }: Porta
                     width: 6,
                     height: 6,
                     borderRadius: "50%",
-                    backgroundColor: "#a1f432",
-                    boxShadow: "0 0 6px rgba(161, 244, 50, 0.8)",
+                    backgroundColor: "var(--green-fill)",
+                    boxShadow: "0 0 6px color-mix(in srgb, var(--green-fill) 65%, transparent)",
                   }}
                 />
                 {gymOccupancy.activeMembersPresent} inside

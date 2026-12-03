@@ -623,13 +623,13 @@ export default function ProductListingPage() {
 const PP_CSS = `
 .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .pp-card { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; transition: box-shadow 160ms, transform 160ms, border-color 160ms; }
-.pp-card:hover { border-color: var(--border-mid, #c9d8f0); box-shadow: 0 10px 24px -16px rgba(10,60,160,0.35); transform: translateY(-2px); }
+.pp-card:hover { border-color: var(--accent-border, var(--border-mid, #c9d8f0)); box-shadow: 0 10px 24px -16px rgba(10,60,160,0.35); transform: translateY(-2px); }
 .pp-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .pp-cat { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text-secondary); }
 .pp-status { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
-.pp-status--in { background: rgba(34,197,94,0.12); color: var(--green); }
-.pp-status--low { background: rgba(245,158,11,0.12); color: var(--amber); }
-.pp-status--out { background: rgba(220,38,38,0.12); color: var(--red); }
+.pp-status--in { background: var(--green-fill, rgba(34,197,94,0.12)); color: var(--green); }
+.pp-status--low { background: var(--amber-fill, rgba(245,158,11,0.12)); color: var(--amber); }
+.pp-status--out { background: var(--red-fill, rgba(220,38,38,0.12)); color: var(--red); }
 .pp-card-name { font-size: 14.5px; font-weight: 700; color: var(--text-primary); line-height: 1.25; }
 .pp-card-desc { font-size: 12px; color: var(--text-tertiary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pp-card-price { display: flex; align-items: baseline; gap: 8px; }
@@ -638,7 +638,7 @@ const PP_CSS = `
 .pp-card-stock { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .pp-sku { font-family: monospace; font-size: 11px; color: var(--text-tertiary); }
 .pp-stock-ctrl { display: inline-flex; align-items: center; gap: 4px; }
-.pp-stock-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.pp-stock-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2, var(--surface)); cursor: pointer; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--text-primary); }
 .pp-stock-btn:disabled { cursor: not-allowed; opacity: 0.4; }
 .pp-stock-num { font-weight: 700; min-width: 24px; text-align: center; color: var(--text-primary); }
 .pp-stock-num--out { color: var(--red); }

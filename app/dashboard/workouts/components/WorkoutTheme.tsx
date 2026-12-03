@@ -8,7 +8,7 @@ import type { WorkoutGoal, Difficulty, MuscleGroup } from "@/lib/workout/types"
 /** One colour per goal, used on cards, heroes and chips. */
 // Brand theme: every plan uses the app's blue (same as the member profile hero and the sidebar).
 // Goals are told apart by their label, not by a different colour scheme.
-const BRAND = { from: "#0a66d6", to: "#3c4fe0", soft: "#e8f1ff", text: "#0b4a99" }
+const BRAND = { from: "#0a66d6", to: "#3c4fe0", soft: "var(--accent-dim)", text: "var(--accent)" }
 export const GOAL_THEME: Record<WorkoutGoal, { from: string; to: string; soft: string; text: string }> = {
   fat_loss: BRAND, muscle_gain: BRAND, strength: BRAND, endurance: BRAND, general_fitness: BRAND,
 }
@@ -42,7 +42,7 @@ const WK_CSS = `
 @media (min-width: 1920px) {
   .ps-page.wk { max-width: 1680px !important; margin: 0 auto !important; }
 }
-.wk { --wk-line: var(--separator); --wk-soft: #f5f6f9; }
+.wk { --wk-line: var(--separator); --wk-soft: var(--surface-2, #f5f6f9); }
 
 /* Breadcrumb */
 .wk-crumbs { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-tertiary); margin-bottom: 14px; min-width: 0; }
@@ -120,7 +120,9 @@ const WK_CSS = `
   .wk-toolbar { border-radius: 14px; }
 }
 /* Exercise thumbnails: always a small square, never the full-size photo */
-.wk .db-exrow-thumb { width: 44px !important; height: 44px !important; flex: 0 0 44px; border-radius: 11px; overflow: hidden; display: grid; place-items: center; background: var(--wk-soft); color: var(--text-tertiary); }
+.db-exrow-thumb,
+.wk .db-exrow-thumb { width: 44px !important; height: 44px !important; flex: 0 0 44px; border-radius: 11px; overflow: hidden; display: grid; place-items: center; background: var(--wk-soft, var(--surface-2)); color: var(--text-tertiary); }
+.db-exrow-thumb img,
 .wk .db-exrow-thumb img { width: 100% !important; height: 100% !important; object-fit: cover; display: block; }
 .wk .db-mealrow-head { align-items: center; }
 /* Expanded exercise media stays a sensible size */

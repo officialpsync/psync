@@ -618,7 +618,7 @@ export default function MembershipPage() {
               {paymentMode === "upi" && (
                 <div className="ms-upi-box">
                   <div className="ms-qr-sim">
-                    <QrCode size={72} style={{ color: "#0a66d6" }} />
+                    <QrCode size={72} style={{ color: "var(--accent)" }} />
                     <small>Scan with GPay, PhonePe, Paytm</small>
                   </div>
                   <div className="ms-upi-id-row">
@@ -1750,18 +1750,22 @@ const MS_CSS = `
 }
 
 /* Dark mode adjustments */
+html[data-theme="dark"] .ms-hero-bg,
 .dark .ms-hero-bg {
   background:
     radial-gradient(600px 240px at 85% -10%, rgba(124, 58, 237, 0.6), transparent 60%),
     radial-gradient(500px 260px at 10% 120%, rgba(14, 116, 144, 0.45), transparent 60%),
     linear-gradient(130deg, #091a3e 0%, #0d2f66 45%, #182373 100%);
 }
+html[data-theme="dark"] .ms-plan-card--popular,
 .dark .ms-plan-card--popular {
   background: linear-gradient(180deg, rgba(10, 102, 214, 0.12) 0%, var(--surface) 40%);
 }
+html[data-theme="dark"] .ms-inv-num,
 .dark .ms-inv-num {
   color: #fff;
 }
+html[data-theme="dark"] .ms-hero-cta,
 .dark .ms-hero-cta {
   background: #ffffff;
   color: #093278;

@@ -215,7 +215,7 @@ function useWorkspace() {
     const cachedLogo = readCachedOrgLogo();
     if (cachedLogo) setWs({ name: "My gym", branchName: "Main Branch", email: "", role: "owner", logo: cachedLogo, orgId: null });
     const t = getStoredTheme();
-    applyTheme(t);
+    applyTheme(t, false);
     const cached = readCachedBrand();
     if (cached) applyBrand(cached);
   }, []);
@@ -485,7 +485,7 @@ function AppNav() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDark, setIsDark] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setIsDark(getStoredTheme() === "dark");
     const onTheme = (e: Event) => {
       const detail = (e as CustomEvent<"light" | "dark">).detail;

@@ -308,7 +308,7 @@ const WL_CSS = `
 .wl-band { position: relative; display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 14px; color: #fff; background: radial-gradient(160px 80px at 90% -20%, rgba(255,255,255,0.35), transparent 70%), linear-gradient(120deg, var(--g1), var(--g2)); }
 .wl-icon { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.3); }
 .wl-kind { font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.92; }
-.wl-live { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 12px; background: rgba(255,255,255,0.95); color: var(--gt); font-size: 12px; font-weight: 700; }
+.wl-live { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 12px; background: rgba(255,255,255,0.95); color: #0b4a99; font-size: 12px; font-weight: 700; }
 .wl-body { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 9px; }
 .wl-body h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
 .wl-tags { display: flex; gap: 6px; flex-wrap: wrap; }

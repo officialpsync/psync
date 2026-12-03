@@ -287,7 +287,7 @@ function WorkoutsReportsAndSettingsContent() {
           {/* KPIs */}
           <div className="wkt-kpis">
             <div className="wkt-kpi">
-              <div className="wkt-kpi-icon" style={{ background: "#e8f1ff", color: "#0a66d6" }}>
+              <div className="wkt-kpi-icon" style={{ background: "var(--accent-dim)", color: "var(--accent)" }}>
                 <Dumbbell size={18} />
               </div>
               <div>
@@ -298,7 +298,7 @@ function WorkoutsReportsAndSettingsContent() {
             </div>
 
             <div className="wkt-kpi">
-              <div className="wkt-kpi-icon" style={{ background: "#e6f6ec", color: "#1f8a3b" }}>
+              <div className="wkt-kpi-icon" style={{ background: "var(--green-dim)", color: "var(--green)" }}>
                 <Library size={18} />
               </div>
               <div>
@@ -309,7 +309,7 @@ function WorkoutsReportsAndSettingsContent() {
             </div>
 
             <div className="wkt-kpi">
-              <div className="wkt-kpi-icon" style={{ background: "#fff1de", color: "#b45309" }}>
+              <div className="wkt-kpi-icon" style={{ background: "var(--amber-dim)", color: "var(--amber)" }}>
                 <Activity size={18} />
               </div>
               <div>
@@ -320,7 +320,7 @@ function WorkoutsReportsAndSettingsContent() {
             </div>
 
             <div className="wkt-kpi">
-              <div className="wkt-kpi-icon" style={{ background: "#f3e8ff", color: "#7e22ce" }}>
+              <div className="wkt-kpi-icon" style={{ background: "var(--purple-dim)", color: "var(--purple)" }}>
                 <Trophy size={18} />
               </div>
               <div>
@@ -358,7 +358,7 @@ function WorkoutsReportsAndSettingsContent() {
                           <Cell key={`cell-${index}`} fill={CHART_PALETTE[index % CHART_PALETTE.length]} />
                         ))}
                       </Pie>
-                      <Tooltip contentStyle={{ borderRadius: 10, border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }} />
+                      <Tooltip contentStyle={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--text-primary)", borderRadius: 10, boxShadow: "var(--shadow-md)" }} />
                       <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -380,7 +380,7 @@ function WorkoutsReportsAndSettingsContent() {
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                       <XAxis dataKey="split" tick={{ fontSize: 11, fill: "#94a3b8" }} />
                       <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} allowDecimals={false} />
-                      <Tooltip contentStyle={{ borderRadius: 10, border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }} formatter={(v: any) => `${v}%`} />
+                      <Tooltip cursor={{ fill: "var(--fill)" }} contentStyle={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-mid)", color: "var(--text-primary)", borderRadius: 10, boxShadow: "var(--shadow-md)" }} formatter={(v: any) => `${v}%`} />
                       <Bar dataKey="percentage" fill="#0a84ff" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -407,7 +407,7 @@ function WorkoutsReportsAndSettingsContent() {
                     <div style={{ fontWeight: 650 }}>{e.name}</div>
                     <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{e.muscle}</div>
                     <div style={{ fontWeight: 550, textTransform: "capitalize", fontSize: 13 }}>{e.equipment}</div>
-                    <div style={{ textAlign: "right", fontWeight: 600, color: "#0a84ff", textTransform: "capitalize" }}>{e.category}</div>
+                    <div style={{ textAlign: "right", fontWeight: 600, color: "var(--accent)", textTransform: "capitalize" }}>{e.category}</div>
                   </div>
                 ))}
               </>
@@ -500,35 +500,36 @@ const WKT_CSS = `
 .wkt-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .wkt-tabs-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
-.wkt-segmented { display: inline-flex; padding: 4px; background: #f1f3f7; border-radius: 12px; gap: 4px; }
+.wkt-segmented { display: inline-flex; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; gap: 4px; }
 .wkt-segmented-item { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border: none; border-radius: 9px; background: transparent; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; transition: all 140ms ease; }
-.wkt-segmented-item.active { background: #fff; color: var(--text-primary); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.wkt-segmented-item.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-sm); }
+html[data-theme="dark"] .wkt-segmented-item.active, html.dark .wkt-segmented-item.active { background: var(--surface-3); }
 
 .wkt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
-.wkt-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; }
+.wkt-kpi { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-card); }
 .wkt-kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
 .wkt-kpi-label { font-size: 12px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.03em; }
 .wkt-kpi-val { font-size: 24px; font-weight: 800; color: var(--text-primary); margin-top: 2px; }
 .wkt-kpi-sub { font-size: 11.5px; color: var(--text-tertiary); margin-top: 2px; }
 
 .wkt-charts-grid, .wkt-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.wkt-card { background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 16px; padding: 20px; }
+.wkt-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: var(--shadow-card); }
 .wkt-card-title { font-size: 15px; font-weight: 750; display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
 .wkt-card-sub { font-size: 12.5px; color: var(--text-tertiary); margin: 4px 0 16px; }
 
-.wkt-table-head { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; padding: 12px 14px; background: #f8fafc; border-radius: 10px; font-size: 12px; font-weight: 650; color: var(--text-tertiary); margin-top: 14px; }
-.wkt-table-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #f1f5f9; align-items: center; font-size: 13.5px; }
+.wkt-table-head { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; padding: 12px 14px; background: var(--surface-2); border-radius: 10px; font-size: 12px; font-weight: 650; color: var(--text-tertiary); margin-top: 14px; }
+.wkt-table-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); align-items: center; font-size: 13.5px; }
 .wkt-table-row:last-child { border-bottom: none; }
 
 .nut-form-row { margin-bottom: 14px; }
 .nut-form-row label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 6px; }
-.nut-form-row select { width: 100%; height: 38px; padding: 0 12px; background: #fff; border: 1px solid var(--separator, #e5e7eb); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; }
+.nut-form-row select { width: 100%; height: 38px; padding: 0 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--text-primary); outline: none; }
 
-.nut-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f1f5f9; gap: 16px; }
+.nut-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); gap: 16px; }
 .nut-toggle-row:last-child { border-bottom: none; }
 .nut-toggle-row strong { font-size: 13.5px; display: block; color: var(--text-primary); }
 .nut-toggle-row p { font-size: 12px; color: var(--text-tertiary); margin: 2px 0 0; }
-.nut-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #0a84ff; cursor: pointer; }
+.nut-toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 
 @media (max-width: 960px) {
   .wkt-charts-grid, .wkt-settings-grid { grid-template-columns: 1fr; }

@@ -185,8 +185,8 @@ function AssignTemplateSheet({ template, orgId, onClose, onAssigned }: {
                   <div className="db-row-title">{m.full_name}</div>
                 </div>
                 {isSelected && (
-                  <span style={{ width: 20, height: 20, borderRadius: "50%", background: "var(--accent)", display: "grid", placeItems: "center", flexShrink: 0 }}>
-                    <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L4 7L9 1" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  <span style={{ width: 20, height: 20, borderRadius: "50%", background: "var(--accent)", color: "var(--accent-fg, #fff)", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                    <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L4 7L9 1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   </span>
                 )}
               </button>

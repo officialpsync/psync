@@ -5,7 +5,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
-import { ensureChatConversation, markConversationReadBy } from "@/lib/server/chat";
+import {
+  ensureChatConversation,
+  markConversationReadBy,
+  normalizeChatAttachmentType,
+} from "@/lib/server/chat";
 import { resolvePortalMember } from "@/lib/server/portalMember";
 
 const CORS_HEADERS = {
@@ -126,10 +130,7 @@ export async function POST(req: NextRequest) {
       typeof payload?.attachmentUrl === "string" && payload.attachmentUrl.trim()
         ? payload.attachmentUrl.trim()
         : null;
-    const attachmentType =
-      typeof payload?.attachmentType === "string" && payload.attachmentType.trim()
-        ? payload.attachmentType.trim().slice(0, 20)
-        : null;
+    const attachmentType = normalizeChatAttachmentType(payload?.attachmentType);
 
     if (!rawBody && !attachmentUrl) {
       return NextResponse.json(

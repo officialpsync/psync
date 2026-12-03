@@ -203,10 +203,10 @@ const TOPBAR_CSS = `
   min-height: 50px;
   height: 50px;
   padding: 0 18px;
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--separator, #e5e7eb);
+  background: var(--surface);
+  border: 1px solid var(--border, var(--separator));
   border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  box-shadow: var(--shadow-sm);
   margin: 0;
   position: relative;
   box-sizing: border-box;
@@ -223,7 +223,7 @@ const TOPBAR_CSS = `
 .db-topbar-greeting {
   font-size: 15.5px;
   font-weight: 750;
-  color: var(--text-primary, #1e293b);
+  color: var(--text-primary);
   letter-spacing: -0.015em;
   white-space: nowrap;
   overflow: hidden;
@@ -244,7 +244,7 @@ const TOPBAR_CSS = `
 .db-topbar-time {
   font-size: 19px;
   font-weight: 700;
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -259,7 +259,7 @@ const TOPBAR_CSS = `
 
 .db-topbar-shell { padding: 10px 18px 0; width: 100%; max-width: 1680px; margin-inline: auto; container-type: inline-size; }
 @media (min-width: 900px) { .db-topbar-region { margin-left: var(--sb-w, 72px); } }
-.db-topbar .db-count { padding: 1px 4px; border-radius: 99px; background: var(--accent); color: white; font-size: 10px; }
+.db-topbar .db-count { padding: 1px 4px; border-radius: 99px; background: var(--accent); color: var(--accent-fg, #fff); font-size: 10px; }
 @media (max-width: 899px) {
   .db-topbar-region { position: sticky; top: 0; z-index: 40; }
   .db-topbar-shell { padding: calc(var(--safe-top) + 6px) 8px 4px; background: var(--bg); }
@@ -280,7 +280,7 @@ const TOPBAR_CSS = `
   justify-content: center;
   border: none;
   background: transparent;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
   border-radius: 9px;
   cursor: pointer;
   text-decoration: none;
@@ -288,13 +288,13 @@ const TOPBAR_CSS = `
 }
 
 .db-topbar-iconbtn:hover {
-  background: var(--surface-2, rgba(0, 0, 0, 0.05));
-  color: var(--text-primary, #0f172a);
+  background: var(--fill);
+  color: var(--text-primary);
 }
 
 .db-topbar-iconbtn--active {
-  background: var(--accent, #0a84ff) !important;
-  color: #ffffff !important;
+  background: var(--accent) !important;
+  color: var(--accent-fg, #ffffff) !important;
 }
 
 .db-topbar-pill {
@@ -320,7 +320,7 @@ const TOPBAR_CSS = `
 .db-topbar-divider {
   width: 1px;
   height: 22px;
-  background: var(--separator, #e5e7eb);
+  background: var(--separator);
   margin: 0 2px;
 }
 
@@ -336,7 +336,7 @@ const TOPBAR_CSS = `
 .db-topbar-org {
   font-size: 13.5px;
   font-weight: 700;
-  color: var(--text-primary, #1e293b);
+  color: var(--text-primary);
   line-height: 1.25;
   white-space: nowrap;
   max-width: 160px;
@@ -347,7 +347,7 @@ const TOPBAR_CSS = `
 .db-topbar-user {
   font-size: 11px;
   font-weight: 500;
-  color: var(--text-tertiary, #64748b);
+  color: var(--text-tertiary);
   line-height: 1.2;
   margin-top: 1.5px;
   white-space: nowrap;

@@ -56,7 +56,7 @@ export function QRCodeModal({ memberId, memberName, branchName, onClose }: QRCod
             padding: 14,
             borderRadius: 20,
             boxShadow: "0 4px 20px rgba(0, 0, 0, 0.08)",
-            border: "1px solid var(--border)",
+            border: "1px solid rgba(0, 0, 0, 0.08)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -72,7 +72,7 @@ export function QRCodeModal({ memberId, memberName, branchName, onClose }: QRCod
               style={{ width: 220, height: 220, display: "block" }}
             />
           ) : (
-            <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Generating QR Code…</div>
+            <div style={{ fontSize: 13, color: "#6e6e73" }}>Generating QR Code…</div>
           )}
         </div>
 

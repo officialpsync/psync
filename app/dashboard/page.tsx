@@ -1722,11 +1722,14 @@ html.dark .ov .db-period-btn.active {
   border-radius: var(--db-r-card, 20px);
   padding: 16px;
   gap: 12px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #00d5f9 0%, #0072e1 43%, #2743d7 60%, #1c34a7 100%);
+  box-shadow: 0 10px 30px -10px rgba(28, 52, 167, 0.55);
   transition: transform 180ms ease, box-shadow 180ms ease;
 }
 .ov .db-hero:hover {
   transform: translateY(-1px);
-  box-shadow: 0 14px 34px -8px rgba(10,102,214,0.55);
+  box-shadow: 0 14px 34px -8px rgba(28, 52, 167, 0.65);
 }
 
 .ov .db-hero-bg {
@@ -1844,6 +1847,8 @@ html.dark .ov .db-period-btn.active {
   align-items: center;
   justify-content: center;
   gap: 7px;
+  background: #ffffff;
+  color: #1c34a7;
 }
 .db-hero-btn-arrow {
   transition: transform 180ms ease;
