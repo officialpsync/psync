@@ -109,7 +109,7 @@ const FILTER_RESET: Record<FKey, Partial<Filters>> = {
 const BANDS = [[5, 8, "5–8am"], [8, 11, "8–11am"], [11, 16, "11am–4pm"], [16, 19, "4–7pm"], [19, 23, "7–11pm"]] as const;
 
 type Plan = { id: string; name: string; price_paise: number; duration_days: number | null };
-type MemberRow = { id: string; created_at: string; full_name: string; phone: string | null; primary_goal: string | null; sex: string | null };
+type MemberRow = { id: string; created_at: string; full_name: string; phone: string | null; primary_goal: string | null; sex: string | null; photo_url?: string | null };
 type PaymentRow = { total_paise: number; paid_at: string; method: string | null; member_id: string; memberships: { membership_plans: { id: string; name: string } | null } | null };
 type AttendanceRow = { check_in_at: string; member_id: string };
 type MembershipRow = { member_id: string; start_date: string | null; end_date: string; status: string; membership_plans: { id: string; name: string; price_paise: number; duration_days: number | null } | null };
@@ -380,7 +380,7 @@ export default function ReportsPage() {
       const [p, m, ms, a, c, b] = await Promise.all([
         reportRows(() => withDateBounds(supabase.from("payments").select("total_paise, paid_at, method, member_id, memberships(membership_plans(id, name))").eq("org_id", oid).eq("status", "paid"), "paid_at", comparison), controller.signal),
         reportRows(() => {
-          const query = supabase.from("members").select("id, created_at, full_name, phone, primary_goal, sex").eq("org_id", oid);
+          const query = supabase.from("members").select("id, created_at, full_name, phone, primary_goal, sex, photo_url").eq("org_id", oid);
           return bounds ? query.lt("created_at", bounds.until + "T00:00:00Z") : query;
         }, controller.signal),
         reportRows(() => {
@@ -764,7 +764,7 @@ export default function ReportsPage() {
               const m = d.nameOf.get(x.member_id); const days = Math.ceil((new Date(`${x.end_date.slice(0, 10)}T23:59:59Z`).getTime() - (bounds ? +end : Date.now())) / 86400000);
               return (
                 <Link key={x.member_id + x.end_date} href={`/dashboard/members/${x.member_id}`} className="rp-li">
-                  <Avatar name={m?.full_name ?? "?"} size={28} />
+                  <Avatar name={m?.full_name ?? "?"} src={m?.photo_url} size={28} />
                   <span className="rp-li-t"><b>{m?.full_name ?? "Member"}</b><small>{x.membership_plans?.name ?? "Plan"}</small></span>
                   <span className={`rp-chip ${days <= 7 ? "rp-chip--warn" : ""}`}>{days <= 0 ? "Today" : `${days}d`}</span>
                 </Link>
@@ -783,7 +783,7 @@ export default function ReportsPage() {
               const m = d.nameOf.get(x.id);
               return (
                 <Link key={x.id} href={`/dashboard/members/${x.id}`} className="rp-li">
-                  <Avatar name={m?.full_name ?? "?"} size={28} />
+                  <Avatar name={m?.full_name ?? "?"} src={m?.photo_url} size={28} />
                   <span className="rp-li-t"><b>{m?.full_name ?? "Member"}</b><small>{x.last ? `Last visit ${Math.floor(((bounds ? +end : Date.now()) - x.last) / 86400000)} days ago` : "No visits recorded"}</small></span>
                   {m?.phone && <a className="rp-chip" href={`https://wa.me/${m.phone.replace(/\D/g, "").length === 10 ? "91" : ""}${m.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>WhatsApp</a>}
                 </Link>

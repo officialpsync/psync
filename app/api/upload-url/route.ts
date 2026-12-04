@@ -41,7 +41,19 @@ function buildObjectKey(orgId: string, folder: string, ext: string, fileName?: s
   return `${orgId}/${folder}/${crypto.randomUUID()}.${ext}`;
 }
 
+const UNSUPPORTED_FILE_MSG =
+  "Unsupported file type. Allowed: images, videos (MP4/WebM/MOV), audio, PDF, Word, Excel, PowerPoint, ODT/ODS/ODP, RTF, TXT, CSV, MD, JSON, or ZIP.";
+
 export async function POST(req: NextRequest) {
+  if (
+    !process.env.R2_BUCKET ||
+    !process.env.R2_ACCOUNT_ID ||
+    !(process.env.R2_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID) ||
+    !(process.env.R2_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY)
+  ) {
+    return NextResponse.json({ error: "Cloudflare R2 storage is not configured." }, { status: 503 });
+  }
+
   // 1. Who is asking?
   const token = req.headers.get("authorization")?.replace("Bearer ", "");
   if (!token) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
@@ -81,7 +93,7 @@ export async function POST(req: NextRequest) {
     const rule = ALLOWED[contentType];
     if (!rule) {
       return NextResponse.json(
-        { error: "Unsupported file type. Allowed: images, videos (MP4/WebM/MOV), audio, PDF, Word, Excel, PowerPoint, TXT, CSV, or ZIP." },
+        { error: UNSUPPORTED_FILE_MSG },
         { status: 400 },
       );
     }
@@ -128,7 +140,7 @@ export async function POST(req: NextRequest) {
   const rule = ALLOWED[contentType];
   if (!rule) {
     return NextResponse.json(
-      { error: "Unsupported file type. Allowed: images, videos (MP4/WebM/MOV), audio, PDF, Word, Excel, PowerPoint, TXT, CSV, or ZIP." },
+      { error: UNSUPPORTED_FILE_MSG },
       { status: 400 },
     );
   }

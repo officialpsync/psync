@@ -7,10 +7,10 @@ import { Avatar, cols, Skeleton, useToast } from "../components/ui";
 
 type AttendanceLog = {
   id: string; member_id: string; check_in_at: string; check_out_at: string | null; method: string | null;
-  members: { full_name: string; phone: string | null } | null;
+  members: { full_name: string; phone: string | null; photo_url?: string | null } | null;
 };
 
-type Member = { id: string; full_name: string; phone: string | null };
+type Member = { id: string; full_name: string; phone: string | null; photo_url?: string | null };
 
 const supabase = createClient();
 
@@ -46,7 +46,7 @@ export default function AttendancePage() {
   const load = useCallback(async (oid: string, todayStr: string) => {
     const { data } = await supabase
       .from("attendance_logs")
-      .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone)")
+      .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url)")
       .eq("org_id", oid)
       .gte("check_in_at", `${todayStr}T00:00:00`)
       .order("check_in_at", { ascending: false });
@@ -62,7 +62,7 @@ export default function AttendancePage() {
       const { data: roleData } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
       if (!roleData) return;
       setOrgId(roleData.org_id);
-      const { data: memberData } = await supabase.from("members").select("id, full_name, phone").eq("org_id", roleData.org_id).order("full_name");
+      const { data: memberData } = await supabase.from("members").select("id, full_name, phone, photo_url").eq("org_id", roleData.org_id).order("full_name");
       setMembers((memberData as Member[]) || []);
       await load(roleData.org_id, today);
     }
@@ -154,7 +154,7 @@ export default function AttendancePage() {
                 return (
                   <div key={m.id} className="ps-row" style={{ ...PICK_ROW, "--inset": "68px", "--inset-sm": "64px" } as React.CSSProperties}>
                     <div className="ps-person">
-                      <Avatar name={m.full_name} />
+                      <Avatar name={m.full_name} src={m.photo_url} />
                       <div>
                         <div className="ps-cell-title">{m.full_name}</div>
                         <div className="ps-cell-sub">{m.phone || "No phone"}</div>
@@ -236,7 +236,7 @@ export default function AttendancePage() {
                   style={{ ...LOG_ROW, "--inset": "68px", "--inset-sm": "64px" } as React.CSSProperties}
                 >
                   <div className="ps-person">
-                    <Avatar name={name} />
+                    <Avatar name={name} src={log.members?.photo_url} />
                     <div>
                       <div className="ps-cell-title">{name}</div>
                       <div className="ps-cell-sub ps-show-sm">

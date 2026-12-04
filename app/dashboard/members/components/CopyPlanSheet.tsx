@@ -20,7 +20,7 @@ import type { WorkoutExercise } from "@/lib/workout/types"
 
 const supabase = createClient()
 
-export type CopyMember = { id: string; full_name: string; phone: string | null; hasDiet: boolean; hasWorkout: boolean }
+export type CopyMember = { id: string; full_name: string; phone: string | null; photo_url?: string | null; hasDiet: boolean; hasWorkout: boolean }
 export type Kind = "diet" | "workout"
 
 // ── Diet types (match diet/[id]/build) ───────────────────────────────────────
@@ -282,10 +282,10 @@ export function CopyPlanSheet({ source, members, orgId, onClose, onDone, onError
         {step > 1 && source && (
           <div className="cp-summary" data-kind={kind ?? undefined}>
             <span className="cp-summary-icon">{kind === "diet" ? <Salad size={16} /> : <Dumbbell size={16} />}</span>
-            <span className="cp-summary-who"><Avatar name={source.full_name} size={24} /><b>{first}</b></span>
+            <span className="cp-summary-who"><Avatar name={source.full_name} src={source.photo_url} size={24} /><b>{first}</b></span>
             <span className="cp-summary-plan">{planLabel || (kind === "diet" ? "Diet plan" : "Workout")}</span>
             <ArrowRight size={15} className="cp-summary-arrow" />
-            {target ? <span className="cp-summary-who"><Avatar name={target.full_name} size={24} /><b>{target.full_name.split(" ")[0]}</b></span> : <span className="cp-muted">Choose a member</span>}
+            {target ? <span className="cp-summary-who"><Avatar name={target.full_name} src={target.photo_url} size={24} /><b>{target.full_name.split(" ")[0]}</b></span> : <span className="cp-muted">Choose a member</span>}
           </div>
         )}
 
@@ -366,7 +366,7 @@ export function CopyPlanSheet({ source, members, orgId, onClose, onDone, onError
                 return (
                   <button key={tm.id} type="button" className="cp-member" data-on={on}
                     onClick={() => { if (target?.id !== tm.id) { setTarget(tm); setDietDraft(null); setProgram(null) } }}>
-                    <Avatar name={tm.full_name} size={34} />
+                    <Avatar name={tm.full_name} src={tm.photo_url} size={34} />
                     <span className="cp-member-text">
                       <strong>{tm.full_name}</strong>
                       <small>{tm.phone ?? "No phone"}</small>

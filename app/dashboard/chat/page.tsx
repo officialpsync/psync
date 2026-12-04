@@ -22,6 +22,7 @@ type MemberRow = {
   full_name: string | null;
   phone: string | null;
   status: string | null;
+  photo_url?: string | null;
 };
 
 type Conversation = {
@@ -87,6 +88,35 @@ function extractAttachmentName(url: string | null | undefined): string {
   }
 }
 
+function inferDashboardAttachmentKind(type: string | null | undefined, url: string | null | undefined): "image" | "video" | "audio" | "file" {
+  const t = String(type || "").toLowerCase();
+  if (t.startsWith("image")) return "image";
+  if (t.startsWith("video")) return "video";
+  if (t.startsWith("audio")) return "audio";
+  const ext = extractAttachmentName(url).split(".").pop()?.toLowerCase() || "";
+  if (["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].includes(ext)) return "image";
+  if (["mp4", "webm", "mov"].includes(ext)) return "video";
+  if (["mp3", "m4a", "aac", "wav", "ogg", "weba"].includes(ext)) return "audio";
+  return "file";
+}
+
+function extractAttachmentBadge(url: string | null | undefined, attachmentType?: string | null): string {
+  const fromUrl = extractAttachmentName(url).split(".").pop()?.trim().toUpperCase();
+  if (fromUrl && fromUrl.length <= 5 && fromUrl !== "ATTACHMENT") return fromUrl;
+  const t = String(attachmentType || "").toLowerCase();
+  if (t.includes("pdf")) return "PDF";
+  if (t.includes("docx")) return "DOCX";
+  if (t.includes("msword")) return "DOC";
+  if (t.includes("xlsx")) return "XLSX";
+  if (t.includes("xls")) return "XLS";
+  if (t.includes("pptx")) return "PPTX";
+  if (t.includes("ppt")) return "PPT";
+  if (t.includes("csv")) return "CSV";
+  if (t.includes("plain")) return "TXT";
+  if (t.includes("zip")) return "ZIP";
+  return "FILE";
+}
+
 function normalizeStagedAttachmentType(file: File): string {
   const mime = String(file.type || "").split(";")[0].trim().toLowerCase();
   if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "application/docx";
@@ -94,17 +124,27 @@ function normalizeStagedAttachmentType(file: File): string {
   if (mime === "application/vnd.openxmlformats-officedocument.presentationml.presentation") return "application/pptx";
   if (mime === "application/vnd.ms-excel") return "application/xls";
   if (mime === "application/vnd.ms-powerpoint") return "application/ppt";
-  if (mime && mime.length <= 20) return mime;
+  if (mime === "application/vnd.oasis.opendocument.text") return "application/odt";
+  if (mime === "application/vnd.oasis.opendocument.spreadsheet") return "application/ods";
+  if (mime === "application/vnd.oasis.opendocument.presentation") return "application/odp";
+  if (mime === "application/x-pdf" || mime === "application/acrobat" || mime === "text/pdf") return "application/pdf";
+  if (mime === "text/rtf") return "application/rtf";
+  if (mime === "application/csv" || mime === "text/comma-separated-values") return "text/csv";
+  if (mime && mime !== "application/octet-stream" && mime.length <= 20) return mime;
   const ext = file.name.split(".").pop()?.toLowerCase() || "";
   if (ext === "pdf") return "application/pdf";
   if (ext === "doc" || ext === "docx") return `application/${ext}`;
   if (ext === "xls" || ext === "xlsx") return `application/${ext}`;
   if (ext === "ppt" || ext === "pptx") return `application/${ext}`;
+  if (ext === "odt" || ext === "ods" || ext === "odp" || ext === "rtf") return `application/${ext}`;
   if (ext === "csv") return "text/csv";
   if (ext === "txt") return "text/plain";
+  if (ext === "md") return "text/markdown";
+  if (ext === "json") return "application/json";
   if (ext === "zip") return "application/zip";
   if (["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].includes(ext)) return `image/${ext === "jpg" ? "jpeg" : ext}`;
   if (["mp4", "webm", "mov"].includes(ext)) return `video/${ext === "mov" ? "quicktime" : ext}`;
+  if (["mp3", "m4a", "aac", "wav", "ogg"].includes(ext)) return `audio/${ext === "mp3" ? "mpeg" : ext}`;
   return "file";
 }
 
@@ -178,7 +218,7 @@ export default function ChatPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- kick off async member load
   useEffect(() => { loadMembers(); }, [loadMembers]);
 
-  /* ---------- realtime: conversations list ---------- */
+  /* ---------- realtime: conversations list + member photo updates ---------- */
   useEffect(() => {
     if (!orgId) return;
     const ch = supabase
@@ -195,6 +235,27 @@ export default function ChatPage() {
             else next[c.member_id] = c;
             return next;
           });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "members", filter: `org_id=eq.${orgId}` },
+        (payload) => {
+          const updated = payload.new as MemberRow;
+          if (!updated?.id) return;
+          setMembers((prev) =>
+            prev.map((m) =>
+              m.id === updated.id
+                ? {
+                    ...m,
+                    full_name: updated.full_name ?? m.full_name,
+                    phone: updated.phone ?? m.phone,
+                    status: updated.status ?? m.status,
+                    photo_url: updated.photo_url ?? null,
+                  }
+                : m
+            )
+          );
         },
       )
       .subscribe();
@@ -592,7 +653,7 @@ export default function ChatPage() {
                     onClick={() => openMember(m)}
                   >
                     <span className="chat-avatar-wrap">
-                      <Avatar name={m.full_name || m.phone || "Member"} size={42} />
+                      <Avatar name={m.full_name || m.phone || "Member"} src={m.photo_url} size={42} />
                       {online[m.id] && <span className="chat-online-dot" />}
                     </span>
                     <span className="chat-row-main">
@@ -632,7 +693,7 @@ export default function ChatPage() {
                   <ArrowLeft size={20} />
                 </button>
                 <span className="chat-avatar-wrap">
-                  <Avatar name={selectedMember.full_name || selectedMember.phone || "Member"} size={40} />
+                  <Avatar name={selectedMember.full_name || selectedMember.phone || "Member"} src={selectedMember.photo_url} size={40} />
                   {online[selectedMember.id] && <span className="chat-online-dot" />}
                 </span>
                 <div className="chat-head-meta">
@@ -654,7 +715,22 @@ export default function ChatPage() {
                 </div>
               </header>
 
-              <div className="chat-messages" ref={scrollRef}>
+              <div
+                className="chat-messages"
+                ref={scrollRef}
+                onDragOver={(e) => {
+                  if (e.dataTransfer?.types?.includes("Files")) {
+                    e.preventDefault();
+                  }
+                }}
+                onDrop={(e) => {
+                  const file = e.dataTransfer?.files?.[0];
+                  if (file) {
+                    e.preventDefault();
+                    handleChatFile(file);
+                  }
+                }}
+              >
                 {loadingThread ? (
                   <div className="chat-empty"><Loader2 size={20} className="ps-spin" /> Loading…</div>
                 ) : messages.length === 0 ? (
@@ -670,9 +746,11 @@ export default function ChatPage() {
                         {showDay && <div className="chat-day-divider"><span>{fmtDayDivider(m.created_at)}</span></div>}
                         <div className="chat-msg-row" data-mine={mine ? "true" : "false"}>
                           <div className="chat-bubble" data-pending={m.pending ? "true" : "false"}>
-                            {m.attachment_url && (
+                            {m.attachment_url && (() => {
+                              const kind = inferDashboardAttachmentKind(m.attachment_type, m.attachment_url);
+                              return (
                               <div className="chat-attachment">
-                                {m.attachment_type?.startsWith("image") ? (
+                                {kind === "image" ? (
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img
                                     src={m.attachment_url}
@@ -680,7 +758,7 @@ export default function ChatPage() {
                                     onClick={() => setLightboxUrl(m.attachment_url)}
                                     style={{ cursor: "zoom-in" }}
                                   />
-                                ) : m.attachment_type?.startsWith("video") ? (
+                                ) : kind === "video" ? (
                                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                                     <video
                                       src={m.attachment_url}
@@ -688,18 +766,32 @@ export default function ChatPage() {
                                       preload="metadata"
                                       style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10 }}
                                     />
-                                    <a href={m.attachment_url} target="_blank" rel="noreferrer">
+                                    <a href={m.attachment_url} target="_blank" rel="noopener noreferrer">
+                                      <Paperclip size={13} /> {extractAttachmentName(m.attachment_url)}
+                                    </a>
+                                  </div>
+                                ) : kind === "audio" ? (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <audio src={m.attachment_url} controls preload="metadata" style={{ maxWidth: 260 }} />
+                                    <a href={m.attachment_url} target="_blank" rel="noopener noreferrer">
                                       <Paperclip size={13} /> {extractAttachmentName(m.attachment_url)}
                                     </a>
                                   </div>
                                 ) : (
-                                  <a className="chat-file-card" href={m.attachment_url} target="_blank" rel="noreferrer">
-                                    <FileText size={16} style={{ flexShrink: 0 }} />
-                                    <span className="chat-file-name">{extractAttachmentName(m.attachment_url)}</span>
+                                  <a className="chat-file-card" href={m.attachment_url} target="_blank" rel="noopener noreferrer">
+                                    <span className="chat-file-badge">
+                                      <FileText size={15} style={{ flexShrink: 0 }} />
+                                      <span>{extractAttachmentBadge(m.attachment_url, m.attachment_type)}</span>
+                                    </span>
+                                    <span className="chat-file-meta">
+                                      <span className="chat-file-name">{extractAttachmentName(m.attachment_url)}</span>
+                                      <span className="chat-file-sub">Open or download</span>
+                                    </span>
                                   </a>
                                 )}
                               </div>
-                            )}
+                              );
+                            })()}
                             {m.body && <span className="chat-bubble-text">{m.body}</span>}
                             <span className="chat-meta">
                               <span>{fmtTime(m.created_at)}</span>
@@ -753,7 +845,7 @@ export default function ChatPage() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                  accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv,.md,.json,.zip"
                   style={{ display: "none" }}
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -931,8 +1023,11 @@ const CHAT_CSS = `
 .chat-attachment { margin-bottom:2px; }
 .chat-attachment img { max-width:100%; border-radius:10px; display:block; max-height:260px; object-fit:cover; }
 .chat-attachment a { display:inline-flex; align-items:center; gap:5px; font-size:13px; color:var(--blue,#0A84FF); text-decoration:none; }
-.chat-file-card { display:inline-flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--surface-subtle, rgba(0,0,0,.05)); border:1px solid var(--border, rgba(0,0,0,.08)); max-width:260px; }
-.chat-file-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.chat-file-card { display:inline-flex; align-items:center; gap:9px; padding:8px 11px; border-radius:10px; background:var(--surface-subtle, rgba(0,0,0,.05)); border:1px solid var(--border, rgba(0,0,0,.08)); max-width:280px; }
+.chat-file-badge { display:inline-flex; align-items:center; gap:4px; padding:4px 7px; border-radius:7px; background:var(--accent-dim, rgba(250,17,79,.12)); color:var(--accent, #FA114F); font-size:10.5px; font-weight:700; flex-shrink:0; }
+.chat-file-meta { display:flex; flex-direction:column; min-width:0; }
+.chat-file-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--text-primary,#111); font-size:13px; }
+.chat-file-sub { font-size:11px; color:var(--text-tertiary,#777); }
 .chat-composer { flex-shrink:0; display:flex; align-items:flex-end; gap:8px; padding:11px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
 .chat-staged-bar { flex-shrink:0; display:flex; align-items:center; gap:12px; padding:8px 14px; border-top:1px solid var(--border, rgba(0,0,0,.06)); background:var(--surface,#fff); }
 .chat-staged-thumb { position:relative; width:54px; height:54px; border-radius:10px; overflow:hidden; border:1px solid var(--border, rgba(0,0,0,.1)); flex-shrink:0; }

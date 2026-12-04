@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
       db.from("organizations").select("name").eq("id", orgId).maybeSingle(),
       db
         .from("members")
-        .select("id, full_name, phone, status")
+        .select("id, full_name, phone, status, photo_url")
         .eq("org_id", orgId)
         .order("full_name", { ascending: true }),
       loadOrgFeedback(db, orgId),

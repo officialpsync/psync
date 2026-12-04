@@ -12,10 +12,10 @@ import { Sheet } from "../components/Sheet";
 type Payment = {
   id: string; amount_paise: number; total_paise: number; paid_at: string;
   method: string | null; notes: string | null; status: string;
-  members: { full_name: string; phone: string | null } | null;
+  members: { full_name: string; phone: string | null; photo_url?: string | null } | null;
 };
 
-type Member = { id: string; full_name: string; phone: string | null };
+type Member = { id: string; full_name: string; phone: string | null; photo_url?: string | null };
 type Method = "cash" | "upi" | "card" | "online";
 
 const supabase = createClient();
@@ -77,7 +77,7 @@ export default function PaymentsPage() {
     setLoading(true);
     const prior = previousPeriod(bounds);
     const window = bounds && prior ? { start: prior.start, until: bounds.until } : null;
-    reportRows(() => withDateBounds(supabase.from("payments").select("*, members(full_name, phone)")
+    reportRows(() => withDateBounds(supabase.from("payments").select("*, members(full_name, phone, photo_url)")
       .eq("org_id", orgId).order("paid_at", { ascending: false }), "paid_at", window), controller.signal)
       .then(({ data }) => { if (!controller.signal.aborted) setPayments(data as unknown as Payment[]); })
       .catch(() => {
@@ -105,7 +105,7 @@ export default function PaymentsPage() {
           logo_url: orgData.logo_url || "",
         });
       }
-      const { data: memberData } = await supabase.from("members").select("id, full_name, phone").eq("org_id", roleData.org_id).order("full_name");
+      const { data: memberData } = await supabase.from("members").select("id, full_name, phone, photo_url").eq("org_id", roleData.org_id).order("full_name");
       setMembers((memberData as Member[]) || []);
 
     }
@@ -503,7 +503,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
                 return (
                   <div key={p.id} className="py-tr">
                     <span className="py-who">
-                      <Avatar name={p.members?.full_name || "?"} size={36} />
+                      <Avatar name={p.members?.full_name || "?"} src={p.members?.photo_url} size={36} />
                       <span className="py-text"><b>{p.members?.full_name || "Unknown member"}</b><small>{p.notes || (sort === "high" || sort === "low" ? new Date(p.paid_at).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short" }) : timeLabel(p.paid_at))}</small></span>
                     </span>
                     <span className="py-hide-sm"><span className="py-pill"><Icon size={12} />{m?.label ?? "Other"}</span></span>
@@ -540,7 +540,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
             <span className="py-label">Member</span>
             {chosen ? (
               <div className="py-chosen">
-                <Avatar name={chosen.full_name} size={34} />
+                <Avatar name={chosen.full_name} src={chosen.photo_url} size={34} />
                 <span className="py-text"><b>{chosen.full_name}</b><small>{chosen.phone || "No phone"}</small></span>
                 <button type="button" className="py-icon" onClick={() => setForm((f) => ({ ...f, member_id: "" }))} aria-label="Change member"><X size={15} /></button>
               </div>
@@ -553,7 +553,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fo
                   <div className="py-results">
                     {memberMatches.map((m) => (
                       <button key={m.id} type="button" onClick={() => { setForm((f) => ({ ...f, member_id: m.id })); setMemberQ(""); }}>
-                        <Avatar name={m.full_name} size={28} /><span className="py-text"><b>{m.full_name}</b><small>{m.phone || "No phone"}</small></span>
+                        <Avatar name={m.full_name} src={m.photo_url} size={28} /><span className="py-text"><b>{m.full_name}</b><small>{m.phone || "No phone"}</small></span>
                       </button>
                     ))}
                   </div>

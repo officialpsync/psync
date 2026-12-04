@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     const [membersRes, convsRes, staffName] = await Promise.all([
       db
         .from("members")
-        .select("id, full_name, phone, status")
+        .select("id, full_name, phone, status, photo_url")
         .eq("org_id", orgId)
         .order("full_name", { ascending: true }),
       db.from("chat_conversations").select("*").eq("org_id", orgId),

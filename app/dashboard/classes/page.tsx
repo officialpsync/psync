@@ -137,10 +137,10 @@ type GymClass = {
 type ClassBooking = {
   id: string; class_id: string; member_id: string;
   booked_for: string; status: string; session_deducted: boolean;
-  members?: { id: string; full_name: string } | null;
+  members?: { id: string; full_name: string; photo_url?: string | null } | null;
 };
 
-type Member = { id: string; full_name: string; phone?: string | null };
+type Member = { id: string; full_name: string; phone?: string | null; photo_url?: string | null };
 
 type ClassException = { id: string; class_id: string; exception_date: string };
 
@@ -238,7 +238,7 @@ function CreateClassSheet({ orgId, branchId, onClose, onCreated }: {
       const [sRes, cRes, mRes] = await Promise.all([
         supabase.from("staff").select("id, name, role").eq("org_id", orgId).order("name"),
         supabase.from("classes").select("trainer_name").eq("org_id", orgId).not("trainer_name", "is", null),
-        supabase.from("members").select("id, full_name, phone").eq("org_id", orgId).eq("status", "active").order("full_name").limit(300),
+        supabase.from("members").select("id, full_name, phone, photo_url").eq("org_id", orgId).eq("status", "active").order("full_name").limit(300),
       ]);
 
       const staffList = (sRes.data || []) as Array<{ id: string; name: string; role?: string }>;
@@ -615,7 +615,7 @@ function CreateClassSheet({ orgId, branchId, onClose, onCreated }: {
                             }
                           }}
                         />
-                        <Avatar name={m.full_name} size={24} />
+                        <Avatar name={m.full_name} src={m.photo_url} size={24} />
                         <span style={{ flex: 1, fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>
                           {m.full_name}
                         </span>
@@ -672,9 +672,9 @@ function ClassDetailSheet({ cls, bookedFor, orgId, onClose, onUpdated }: {
     async function load() {
       const [{ data: b }, { data: m }] = await Promise.all([
         supabase.from("class_bookings")
-          .select("id, class_id, member_id, booked_for, status, session_deducted, members(id, full_name)")
+          .select("id, class_id, member_id, booked_for, status, session_deducted, members(id, full_name, photo_url)")
           .eq("class_id", cls.id).eq("booked_for", bookedFor).eq("status", "booked"),
-        supabase.from("members").select("id, full_name, phone")
+        supabase.from("members").select("id, full_name, phone, photo_url")
           .eq("org_id", orgId).eq("status", "active").order("full_name").limit(300),
       ]);
       setBookings((b as unknown as ClassBooking[]) || []);
@@ -716,7 +716,7 @@ function ClassDetailSheet({ cls, bookedFor, orgId, onClose, onUpdated }: {
       setSelectedMemberIds([]);
       setSearchQuery("");
       const { data: b } = await supabase.from("class_bookings")
-        .select("id, class_id, member_id, booked_for, status, session_deducted, members(id, full_name)")
+        .select("id, class_id, member_id, booked_for, status, session_deducted, members(id, full_name, photo_url)")
         .eq("class_id", cls.id).eq("booked_for", bookedFor).eq("status", "booked");
       setBookings((b as unknown as ClassBooking[]) || []);
       onUpdated();
@@ -919,7 +919,7 @@ function ClassDetailSheet({ cls, bookedFor, orgId, onClose, onUpdated }: {
                             }
                           }}
                         />
-                        <Avatar name={m.full_name} size={24} />
+                        <Avatar name={m.full_name} src={m.photo_url} size={24} />
                         <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)", flex: 1 }}>
                           {m.full_name}
                         </span>
@@ -976,12 +976,13 @@ function ClassDetailSheet({ cls, bookedFor, orgId, onClose, onUpdated }: {
               </div>
             ) : (
               bookings.map((b) => {
-                const name = (b.members as { full_name: string } | null)?.full_name ?? "Member";
+                const bMember = b.members as { full_name: string; photo_url?: string | null } | null;
+                const name = bMember?.full_name ?? "Member";
                 return (
                   <div key={b.id}
                     style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", borderRadius: 10 }}
                     className="booking-row">
-                    <Avatar name={name} size={32} />
+                    <Avatar name={name} src={bMember?.photo_url} size={32} />
                     <span style={{ flex: 1, fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>{name}</span>
                     <button type="button" className="ps-icon-btn ps-icon-btn--danger"
                       style={{ width: 28, height: 28 }}

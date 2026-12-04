@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/auth";
 import { getMemberFeedbackBundle } from "@/lib/server/feedback";
 import { resolvePortalMember } from "@/lib/server/portalMember";
+import { normalizePortalDietPlan } from "@/lib/server/portalPlans";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
   const memberId = searchParams.get("m");
   const phone = searchParams.get("phone");
   const occupancyOnly = searchParams.get("occupancy_only") === "true";
+  const plansOnly = searchParams.get("plans_only") === "true";
 
   if (!memberId && !phone) {
     return NextResponse.json(
@@ -48,7 +50,105 @@ export async function GET(req: NextRequest) {
     const orgId = member.org_id;
     const todayIso = new Date().toISOString().slice(0, 10);
 
-    // 2. Fetch all related entities in parallel
+    // Only expose aggregate occupancy for other members' reservations.
+    if (searchParams.get("classes_only") === "true") {
+      const first = searchParams.get("week_start") || todayIso;
+      const start = Date.parse(first);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(first) || !Number.isFinite(start)) {
+        return NextResponse.json({ error: "Invalid schedule date" }, { status: 400, headers: CORS_HEADERS });
+      }
+      const last = new Date(start + 6 * 86400000).toISOString().slice(0, 10);
+      const [classes, bookings, exceptions] = await Promise.all([
+        db.from("classes").select("*").eq("org_id", orgId).eq("is_active", true).order("start_time"),
+        db.from("class_bookings").select("*, classes(*)").eq("org_id", orgId).eq("member_id", targetId)
+          .eq("status", "booked").gte("booked_for", first < todayIso ? first : todayIso).order("booked_for"),
+        db.from("class_exceptions").select("class_id, exception_date").eq("org_id", orgId)
+          .gte("exception_date", first).lte("exception_date", last),
+      ]);
+      if (classes.error || bookings.error || exceptions.error) throw new Error("Class schedule unavailable");
+      const counts: Record<string, number> = {};
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await db.from("class_bookings").select("class_id, booked_for")
+          .eq("org_id", orgId).eq("status", "booked").gte("booked_for", first).lte("booked_for", last)
+          .order("id").range(offset, offset + 499);
+        if (error) throw error;
+        for (const row of data || []) {
+          const key = row.class_id + ":" + row.booked_for;
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        if (!data || data.length < 500) break;
+      }
+      return NextResponse.json({ classes: classes.data, bookings: bookings.data, exceptions: exceptions.data, counts },
+        { headers: { ...CORS_HEADERS, "Cache-Control": "no-store" } });
+    }
+
+    // 2. Fast-path: workout & nutrition plans sync
+    if (plansOnly) {
+      const [{ data: activeDiet }, { data: activeWorkout }] = await Promise.all([
+        db
+          .from("member_diet_plans")
+          .select("*")
+          .eq("member_id", targetId)
+          .eq("status", "active")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        db
+          .from("member_workout_programs")
+          .select("*, workout_programs(*)")
+          .eq("member_id", targetId)
+          .eq("status", "active")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      let hydratedWorkout = null;
+      const wpObj = activeWorkout
+        ? Array.isArray(activeWorkout.workout_programs)
+          ? activeWorkout.workout_programs[0]
+          : activeWorkout.workout_programs
+        : null;
+      if (activeWorkout && wpObj?.id) {
+        const { data: days } = await db
+          .from("workout_program_days")
+          .select("*")
+          .eq("program_id", wpObj.id)
+          .order("day_number");
+
+        const dayIds = (days ?? []).map((d) => d.id);
+        const { data: items } = dayIds.length
+          ? await db
+              .from("workout_program_items")
+              .select("*, exercise:workout_exercises(*)")
+              .in("day_id", dayIds)
+              .order("sort_order")
+          : { data: [] };
+
+        const fullDays = (days ?? []).map((d) => ({
+          ...d,
+          items: (items ?? []).filter((it) => it.day_id === d.id),
+        }));
+
+        hydratedWorkout = {
+          ...activeWorkout,
+          workout_programs: {
+            ...wpObj,
+            days: fullDays,
+          },
+        };
+      }
+
+      return NextResponse.json(
+        {
+          diet: normalizePortalDietPlan(activeDiet as Record<string, unknown> | null),
+          workout: hydratedWorkout,
+        },
+        { headers: CORS_HEADERS }
+      );
+    }
+
+    // 3. Fetch all related entities in parallel
     const [
       { data: membership },
       { data: attendance },
@@ -119,8 +219,13 @@ export async function GET(req: NextRequest) {
 
     // 3. Hydrate Workout Program Days and Exercise Items if active
     let fullWorkout = null;
-    if (assignedWorkout && assignedWorkout.workout_programs) {
-      const progId = assignedWorkout.workout_programs.id;
+    const assignedProg = assignedWorkout
+      ? Array.isArray(assignedWorkout.workout_programs)
+        ? assignedWorkout.workout_programs[0]
+        : assignedWorkout.workout_programs
+      : null;
+    if (assignedWorkout && assignedProg) {
+      const progId = assignedProg.id;
       const { data: days } = await db
         .from("workout_program_days")
         .select("*")
@@ -144,7 +249,7 @@ export async function GET(req: NextRequest) {
       fullWorkout = {
         ...assignedWorkout,
         workout_programs: {
-          ...assignedWorkout.workout_programs,
+          ...assignedProg,
           days: fullDays,
         },
       };
@@ -233,7 +338,7 @@ export async function GET(req: NextRequest) {
         membership: membership || null,
         attendance: attendance || [],
         payments: payments || [],
-        diet: diet || null,
+        diet: normalizePortalDietPlan(diet as Record<string, unknown> | null),
         workout: fullWorkout,
         classes: classes || [],
         bookings: bookings || [],

@@ -108,6 +108,7 @@ type Membership = {
 type MemberRaw = {
   id: string; full_name: string; phone: string | null; email: string | null; sex: string | null;
   date_of_birth: string | null; created_at: string;
+  photo_url?: string | null;
   status?: string | null;
   outstanding_balance_paise?: number | null;
   medical_conditions?: string[] | string | null;
@@ -727,7 +728,7 @@ export default function MembersPage() {
     setOrgId(role.org_id); setUserId(user.id);
     const [mRes, dRes, wRes, v] = await Promise.all([
       supabase.from("members")
-        .select("id, full_name, phone, email, sex, date_of_birth, created_at, status, outstanding_balance_paise, medical_conditions, gut_symptoms, food_intolerances, primary_goal, diet_type, memberships(id, status, end_date, membership_plans(id, name, duration_days, price_paise))")
+        .select("id, full_name, phone, email, sex, date_of_birth, created_at, photo_url, status, outstanding_balance_paise, medical_conditions, gut_symptoms, food_intolerances, primary_goal, diet_type, memberships(id, status, end_date, membership_plans(id, name, duration_days, price_paise))")
         .eq("org_id", role.org_id).order("created_at", { ascending: false }),
       supabase.from("member_diet_plans").select("member_id").eq("org_id", role.org_id).eq("status", "active"),
       supabase.from("member_workout_programs").select("member_id").eq("org_id", role.org_id).eq("status", "active"),
@@ -740,6 +741,34 @@ export default function MembersPage() {
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!orgId) return;
+    const ch = supabase
+      .channel(`members-list-sync-${orgId}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "members", filter: `org_id=eq.${orgId}` },
+        (payload) => {
+          const updated = payload.new as { id?: string; photo_url?: string | null; full_name?: string; status?: string | null };
+          if (!updated?.id) return;
+          setMembers((prev) =>
+            prev.map((m) =>
+              m.id === updated.id
+                ? {
+                    ...m,
+                    photo_url: updated.photo_url ?? null,
+                    full_name: updated.full_name ?? m.full_name,
+                    memberStatus: updated.status === "inactive" ? "inactive" : m.memberStatus,
+                  }
+                : m
+            )
+          );
+        }
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [orgId]);
 
   useEffect(() => {
     if (!statusMenuId) return;
@@ -1349,7 +1378,7 @@ export default function MembersPage() {
                             router.push(`/dashboard/members/${m.id}`);
                           }}
                         >
-                          <Avatar name={m.full_name} size={32} />
+                          <Avatar name={m.full_name} src={m.photo_url} size={32} />
                           <div className="mb-search-sug-main">
                             <div className="mb-search-sug-row1">
                               <span className="mb-search-sug-name">
@@ -1510,7 +1539,7 @@ export default function MembersPage() {
               >
                 {/* 1. Name | Age | Sex | WA icon */}
                 <span className="mb-who">
-                  <Avatar name={m.full_name} size={36} />
+                  <Avatar name={m.full_name} src={m.photo_url} size={36} />
                   <span className="mb-text">
                     <div className="mb-name-row">
                       <strong>{m.full_name}</strong>

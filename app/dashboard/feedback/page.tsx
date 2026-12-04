@@ -45,6 +45,7 @@ type MemberOption = {
   phone: string | null;
   whatsapp_number: string | null;
   status: string | null;
+  photo_url?: string | null;
 };
 
 type QuickPromptPreset = {
@@ -262,6 +263,12 @@ export default function MemberFeedbackPage() {
     () => members.filter((m) => m.status === "active"),
     [members]
   );
+
+  const memberPhotoById = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const m of members) map.set(m.id, m.photo_url ?? null);
+    return map;
+  }, [members]);
 
   const resolvedTargets = useMemo<MemberOption[]>(() => {
     if (audienceType === "single") {
@@ -1158,7 +1165,7 @@ export default function MemberFeedbackPage() {
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <Avatar name={entry.member_name} size={34} />
+                      <Avatar name={entry.member_name} src={memberPhotoById.get(entry.member_id)} size={34} />
                       <div>
                         <Link
                           href={`/dashboard/members/${entry.member_id}`}
@@ -1989,7 +1996,7 @@ export default function MemberFeedbackPage() {
                           checked={checked}
                           onChange={() => toggleMultiMember(m.id)}
                         />
-                        <Avatar name={m.full_name} size={26} />
+                        <Avatar name={m.full_name} src={m.photo_url} size={26} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {m.full_name}
@@ -2282,7 +2289,7 @@ export default function MemberFeedbackPage() {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                        <Avatar name={rec.member_name} size={30} />
+                        <Avatar name={rec.member_name} src={memberPhotoById.get(rec.member_id)} size={30} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
                             {rec.member_name}

@@ -932,6 +932,29 @@ function MemberProfile() {
     load();
   }, [id, loadAttendance, loadWorkouts, loadClasses, loadDietPlans, loadOnboardingStatus]);
 
+  // Live sync member profile updates (e.g. photo uploaded from mobile app)
+  useEffect(() => {
+    if (!id) return;
+    const ch = supabase
+      .channel(`member-profile-${id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "members", filter: `id=eq.${id}` },
+        (payload) => {
+          const updated = payload.new as Partial<Member>;
+          if (!updated) return;
+          setMember((prev) => (prev ? { ...prev, ...updated } : prev));
+        }
+      )
+      .subscribe();
+    const onFocus = () => { reloadMember(); };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      supabase.removeChannel(ch);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [id, reloadMember]);
+
   // Close the actions menu on outside click / Esc / scroll
   useEffect(() => {
     if (!menuOpen) return;
@@ -1039,13 +1062,13 @@ function MemberProfile() {
     if (!member) return;
     if (!copyMembers) {
       const [{ data: ms }, { data: d }, { data: w }] = await Promise.all([
-        supabase.from("members").select("id, full_name, phone").eq("org_id", member.org_id).order("full_name"),
+        supabase.from("members").select("id, full_name, phone, photo_url").eq("org_id", member.org_id).order("full_name"),
         supabase.from("member_diet_plans").select("member_id").eq("org_id", member.org_id).eq("status", "active"),
         supabase.from("member_workout_programs").select("member_id").eq("org_id", member.org_id).eq("status", "active"),
       ]);
       const ds = new Set((d ?? []).map((r: { member_id: string }) => r.member_id));
       const ws = new Set((w ?? []).map((r: { member_id: string }) => r.member_id));
-      setCopyMembers(((ms ?? []) as { id: string; full_name: string; phone: string | null }[]).map((x) => ({ ...x, hasDiet: ds.has(x.id), hasWorkout: ws.has(x.id) })));
+      setCopyMembers(((ms ?? []) as { id: string; full_name: string; phone: string | null; photo_url?: string | null }[]).map((x) => ({ ...x, hasDiet: ds.has(x.id), hasWorkout: ws.has(x.id) })));
     }
     setCopy({ kind, planId });
   }
@@ -1847,7 +1870,7 @@ function MemberProfile() {
       )}
 
       <CopyPlanSheet
-        source={copy ? { id: member.id, full_name: member.full_name, phone: member.phone, hasDiet: !!activeDiet, hasWorkout: !!activeProgram } : null}
+        source={copy ? { id: member.id, full_name: member.full_name, phone: member.phone, photo_url: member.photo_url, hasDiet: !!activeDiet, hasWorkout: !!activeProgram } : null}
         members={copyMembers ?? []}
         orgId={member.org_id}
         initialKind={copy?.kind}

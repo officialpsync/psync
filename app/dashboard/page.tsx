@@ -46,9 +46,9 @@ type Stats = {
   activeStaff: number; classesTotal: number;
 };
 type Point = { label: string; value: number };
-type ExpiringRow = { id: string; end_date: string; members: { id: string; full_name: string } | null; membership_plans: { name: string } | null };
-type PaymentRow = { id: string; total_paise: number; paid_at: string; method: string | null; members: { id: string; full_name: string } | null };
-type VisitRow = { id: string; check_in_at: string; check_out_at: string | null; members: { id: string; full_name: string } | null };
+type ExpiringRow = { id: string; end_date: string; members: { id: string; full_name: string; photo_url?: string | null } | null; membership_plans: { name: string } | null };
+type PaymentRow = { id: string; total_paise: number; paid_at: string; method: string | null; members: { id: string; full_name: string; photo_url?: string | null } | null };
+type VisitRow = { id: string; check_in_at: string; check_out_at: string | null; members: { id: string; full_name: string; photo_url?: string | null } | null };
 type ClassRow = { id: string; name: string; trainer_name: string | null; start_time: string; duration_mins: number; color: string | null };
 type TaskRow = { id: string; title: string; sub: string; overdue: boolean; href: string; kind: "followup" | "expiring" };
 type Tone = "blue" | "green" | "purple" | "amber";
@@ -463,11 +463,11 @@ export default function DashboardPage() {
         supabase.from("membership_plans").select("*", head).eq("org_id", oid).eq("is_active", true),
         supabase.from("members").select("*", head).eq("org_id", oid),
         supabase.from("branches").select("*", head).eq("org_id", oid),
-        supabase.from("memberships").select("id, end_date, members(id, full_name), membership_plans(name)")
+        supabase.from("memberships").select("id, end_date, members(id, full_name, photo_url), membership_plans(name)")
           .eq("org_id", oid).eq("status", "active").gte("end_date", today).lte("end_date", in30).order("end_date").limit(30),
-        supabase.from("payments").select("id, total_paise, paid_at, method, members(id, full_name)")
+        supabase.from("payments").select("id, total_paise, paid_at, method, members(id, full_name, photo_url)")
           .eq("org_id", oid).order("paid_at", { ascending: false }).limit(50),
-        supabase.from("attendance_logs").select("id, check_in_at, check_out_at, members(id, full_name)")
+        supabase.from("attendance_logs").select("id, check_in_at, check_out_at, members(id, full_name, photo_url)")
           .eq("org_id", oid).order("check_in_at", { ascending: false }).limit(6),
         supabase.from("classes").select("id, name, trainer_name, start_time, duration_mins, color")
           .eq("org_id", oid).eq("is_active", true).eq("schedule_day", DAYS[now.getDay()]).order("start_time"),
@@ -1075,7 +1075,7 @@ export default function DashboardPage() {
                       href={e.members ? `/dashboard/members/${e.members.id}` : "/dashboard/members?filter=expiring"}
                       className="db-row db-row--link"
                     >
-                      <Avatar name={e.members?.full_name ?? "?"} size={34} />
+                      <Avatar name={e.members?.full_name ?? "?"} src={e.members?.photo_url} size={34} />
                       <div className="db-row-text">
                         <div className="db-row-title">{e.members?.full_name ?? "Member"}</div>
                         <div className="db-row-sub">{e.membership_plans?.name ?? "Membership"}</div>
@@ -1219,7 +1219,7 @@ export default function DashboardPage() {
             <div className="db-rows">
               {visits.map((v) => (
                 <div key={v.id} className="db-row">
-                  <Avatar name={v.members?.full_name ?? "?"} size={34} />
+                  <Avatar name={v.members?.full_name ?? "?"} src={v.members?.photo_url} size={34} />
                   <div className="db-row-text">
                     <div className="db-row-title">{v.members?.full_name ?? "Member"}</div>
                     <div className="db-row-sub">{v.check_out_at ? "Checked out" : "Checked in"} · {ago(v.check_out_at ?? v.check_in_at)}</div>

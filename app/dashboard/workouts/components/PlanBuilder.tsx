@@ -32,6 +32,7 @@ export interface Member {
   full_name: string
   phone?: string | null
   email?: string | null
+  photo_url?: string | null
   weight_kg: number | null
   height_cm: number | null
   sex: string | null
@@ -253,7 +254,7 @@ function MemberPicker({
     const conditions = selected.medical_conditions ?? []
     return (
       <div className="db-picked-member" style={{ background: "var(--surface-2, #fafbfe)", border: "1.5px solid var(--wk-line)", borderRadius: 14, padding: "12px 14px", display: "flex", alignItems: "center", gap: 14 }}>
-        <Avatar name={selected.full_name} size={44} />
+        <Avatar name={selected.full_name} src={selected.photo_url} size={44} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <strong style={{ fontSize: 16, color: "var(--text-primary)" }}>{selected.full_name}</strong>
@@ -332,7 +333,7 @@ function MemberPicker({
                 className="pb-member-option"
                 onClick={() => { onSelect(m); setQuery(""); setOpen(false) }}
               >
-                <Avatar name={m.full_name} size={34} />
+                <Avatar name={m.full_name} src={m.photo_url} size={34} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 650, fontSize: 14, color: "var(--text-primary)" }}>{m.full_name}</div>
                   <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
@@ -539,7 +540,7 @@ function WorkoutQuestionnaireModal({
           {/* Member Card Preview */}
           {member && (
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 12, background: "var(--surface-2, #f4f6fa)", border: "1px solid var(--wk-line)" }}>
-              <Avatar name={member.full_name} size={40} />
+              <Avatar name={member.full_name} src={member.photo_url} size={40} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong style={{ fontSize: 15 }}>{member.full_name}</strong>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
@@ -924,7 +925,7 @@ export function PlanBuilder({ programId, initial, member }: { programId?: string
       if (c && !member) {
         const memberQuery = () => supabase
           .from("members")
-          .select("id, org_id, full_name, phone, email, weight_kg, height_cm, sex, primary_goal, diet_type, job_activity, exercise_days_per_week, medical_conditions, notes")
+          .select("id, org_id, full_name, phone, email, photo_url, weight_kg, height_cm, sex, primary_goal, diet_type, job_activity, exercise_days_per_week, medical_conditions, notes")
           .eq("org_id", c.orgId)
           .eq("status", "active")
         const { data: mems, error: memberError } = await memberQuery().order("full_name")

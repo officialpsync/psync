@@ -21,7 +21,7 @@ export function MemberPlanBuilder({ area, orgId, memberId }: { area: PlanArea; o
     let current = true
     async function load() {
       const { data, error } = await supabase.from("members")
-        .select("id, org_id, full_name, phone, email, weight_kg, height_cm, sex, primary_goal, diet_type, job_activity, exercise_days_per_week, medical_conditions, notes, meal_frequency")
+        .select("id, org_id, full_name, phone, email, photo_url, weight_kg, height_cm, sex, primary_goal, diet_type, job_activity, exercise_days_per_week, medical_conditions, notes, meal_frequency")
         .eq("org_id", orgId).eq("id", memberId).eq("status", "active").single()
       if (error || !data) throw new Error("Member unavailable")
       if (current) setMember(data)
