@@ -69,6 +69,7 @@ export default function EditMemberPage() {
 
   // Personal
   const [full_name, setFullName] = useState("");
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [sex, setSex] = useState<"" | "male" | "female">("");
@@ -109,6 +110,7 @@ export default function EditMemberPage() {
 
       // Pre-fill all fields
       setFullName(m.full_name ?? "");
+      setPhotoUrl(m.photo_url ?? null);
       setPhone(m.phone ?? "");
       setEmail(m.email ?? "");
       setSex(m.sex ?? "");
@@ -250,7 +252,7 @@ export default function EditMemberPage() {
       {/* Header */}
       <header className="me-hero">
         <div className="me-hero-bg" aria-hidden />
-        <Avatar name={full_name || "?"} size={64} />
+        <Avatar name={full_name || "?"} src={photoUrl} size={64} />
         <div className="me-hero-id">
           <span className="me-kicker">Editing profile</span>
           <h1>{full_name.trim() || "Unnamed member"}</h1>

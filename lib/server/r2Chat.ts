@@ -28,15 +28,21 @@ export const ALLOWED_CHAT_FILE_TYPES: Record<string, { ext: string; maxMb: numbe
   "audio/wav": { ext: "wav", maxMb: 25 },
   "audio/ogg": { ext: "ogg", maxMb: 25 },
   "audio/webm": { ext: "weba", maxMb: 25 },
-  "application/pdf": { ext: "pdf", maxMb: 20 },
+  "application/pdf": { ext: "pdf", maxMb: 25 },
   "text/plain": { ext: "txt", maxMb: 10 },
   "text/csv": { ext: "csv", maxMb: 10 },
-  "application/msword": { ext: "doc", maxMb: 20 },
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { ext: "docx", maxMb: 20 },
-  "application/vnd.ms-excel": { ext: "xls", maxMb: 20 },
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { ext: "xlsx", maxMb: 20 },
-  "application/vnd.ms-powerpoint": { ext: "ppt", maxMb: 20 },
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": { ext: "pptx", maxMb: 20 },
+  "text/markdown": { ext: "md", maxMb: 10 },
+  "application/json": { ext: "json", maxMb: 10 },
+  "application/rtf": { ext: "rtf", maxMb: 25 },
+  "application/msword": { ext: "doc", maxMb: 25 },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { ext: "docx", maxMb: 25 },
+  "application/vnd.ms-excel": { ext: "xls", maxMb: 25 },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { ext: "xlsx", maxMb: 25 },
+  "application/vnd.ms-powerpoint": { ext: "ppt", maxMb: 25 },
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": { ext: "pptx", maxMb: 25 },
+  "application/vnd.oasis.opendocument.text": { ext: "odt", maxMb: 25 },
+  "application/vnd.oasis.opendocument.spreadsheet": { ext: "ods", maxMb: 25 },
+  "application/vnd.oasis.opendocument.presentation": { ext: "odp", maxMb: 25 },
   "application/zip": { ext: "zip", maxMb: 25 },
   "application/x-zip-compressed": { ext: "zip", maxMb: 25 },
 };
@@ -60,24 +66,43 @@ const EXT_TO_MIME: Record<string, string> = {
   pdf: "application/pdf",
   txt: "text/plain",
   csv: "text/csv",
+  md: "text/markdown",
+  json: "application/json",
+  rtf: "application/rtf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xls: "application/vnd.ms-excel",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ppt: "application/vnd.ms-powerpoint",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+  odp: "application/vnd.oasis.opendocument.presentation",
   zip: "application/zip",
+};
+
+const MIME_ALIASES: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "application/x-pdf": "application/pdf",
+  "application/acrobat": "application/pdf",
+  "applications/vnd.pdf": "application/pdf",
+  "text/pdf": "application/pdf",
+  "text/comma-separated-values": "text/csv",
+  "application/csv": "text/csv",
+  "application/x-csv": "text/csv",
+  "text/rtf": "application/rtf",
+  "application/x-zip": "application/zip",
 };
 
 export function normalizeChatImageMime(raw: string | null | undefined, fileName?: string | null): string {
   const clean = String(raw || "").split(";")[0].trim().toLowerCase();
-  if (clean === "image/jpg") return "image/jpeg";
-  if (clean && clean !== "application/octet-stream") return clean;
+  const aliased = MIME_ALIASES[clean] || clean;
+  if (aliased && aliased !== "application/octet-stream") return aliased;
   if (fileName) {
     const ext = String(fileName).split(".").pop()?.trim().toLowerCase() || "";
     if (EXT_TO_MIME[ext]) return EXT_TO_MIME[ext];
   }
-  return clean;
+  return aliased;
 }
 
 export function sanitizeChatFileName(fileName: string | null | undefined, ext: string): string {

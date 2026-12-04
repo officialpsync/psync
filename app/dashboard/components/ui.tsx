@@ -36,18 +36,40 @@ export function cols(desktop: string, phone?: string): React.CSSProperties {
 
 /* ---------- Avatar ---------- */
 
-export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+export function Avatar({
+  name,
+  src,
+  size = 36,
+}: {
+  name: string;
+  src?: string | null;
+  size?: number;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
   const tint = Math.abs(hash) % 6;
+  const cleanSrc = typeof src === "string" ? src.trim() : "";
+  const showImage = Boolean(cleanSrc) && failedSrc !== cleanSrc;
+
   return (
     <div
       className="ps-avatar"
       data-tint={tint}
       aria-hidden
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36), overflow: "hidden" }}
     >
-      {initials(name)}
+      {showImage ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={cleanSrc}
+          alt={name || "Avatar"}
+          onError={() => setFailedSrc(cleanSrc)}
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+        />
+      ) : (
+        initials(name)
+      )}
     </div>
   );
 }

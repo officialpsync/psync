@@ -27,6 +27,7 @@ type MemberData = {
   phone: string | null;
   email: string | null;
   sex: string | null;
+  photo_url?: string | null;
   outstanding_balance_paise: number | null;
   status: string | null;
 };
@@ -132,6 +133,7 @@ export default function RenewalsPage() {
             phone,
             email,
             sex,
+            photo_url,
             outstanding_balance_paise,
             status
           ),
@@ -630,7 +632,7 @@ export default function RenewalsPage() {
                       {/* 1. Member with WhatsApp logo beside name */}
                       <td>
                         <div className="rn-who">
-                          <Avatar name={item.member.full_name} size={34} />
+                          <Avatar name={item.member.full_name} src={item.member.photo_url} size={34} />
                           <div className="rn-who-meta">
                             <div className="rn-name-row">
                               <Link href={`/dashboard/members/${item.member_id}`} className="rn-name-link">
