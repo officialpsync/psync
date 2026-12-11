@@ -71,6 +71,7 @@ export default function AddMemberPage() {
   const [sex, setSex] = useState<"" | "male" | "female">("");
   const [date_of_birth, setDob] = useState("");
   const [branch_id, setBranchId] = useState("");
+  const [biometric_pin, setBiometricPin] = useState("");
 
   // Body, goals, activity
   const [height_cm, setHeight] = useState("");
@@ -122,7 +123,7 @@ export default function AddMemberPage() {
     setSaving(true);
     setError("");
 
-    const { data: member, error: memberErr } = await supabase.from("members").insert({
+    const payload: Record<string, unknown> = {
       org_id: orgId,
       branch_id: branch_id || null,
       full_name: full_name.trim(),
@@ -143,10 +144,22 @@ export default function AddMemberPage() {
       food_intolerances: food_intolerances.length > 0 ? food_intolerances : null,
       allergies: allergies.trim() ? allergies.split(",").map((s) => s.trim()).filter(Boolean) : null,
       notes: notes || null,
-    }).select().single();
+    };
+    if (biometric_pin.trim()) {
+      payload.biometric_pin = biometric_pin.trim();
+    }
+
+    const { data: member, error: memberErr } = await supabase
+      .from("members")
+      .insert(payload)
+      .select()
+      .single();
 
     if (memberErr || !member) {
-      setError(memberErr?.message || "The member couldn't be saved. Try again.");
+      const msg = memberErr?.code === "23505"
+        ? "That biometric PIN is already assigned to another member."
+        : (memberErr?.message || "The member couldn't be saved. Try again.");
+      setError(msg);
       setSaving(false);
       return;
     }
@@ -230,6 +243,10 @@ export default function AddMemberPage() {
             <label className="ps-field">
               <span className="ps-label">Date of birth</span>
               <input className="ps-input" type="date" value={date_of_birth} onChange={(e) => setDob(e.target.value)} />
+            </label>
+            <label className="ps-field">
+              <span className="ps-label">Biometric device PIN<Optional /></span>
+              <input className="ps-input ps-num" value={biometric_pin} onChange={(e) => setBiometricPin(e.target.value)} placeholder="e.g. 101" autoComplete="off" />
             </label>
             {branches.length > 1 && (
               <label className="ps-field ps-span-2">

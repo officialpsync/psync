@@ -6,6 +6,7 @@ const PUBLIC_PAGE_PREFIXES = ["/login", "/accept-invite", "/auth", "/portal"];
 const PUBLIC_API_PREFIXES = [
   "/api/portal",
   "/api/staff/accept-invite",
+  "/api/gateway",
 ];
 
 // Staff-only endpoint nested under /api/portal

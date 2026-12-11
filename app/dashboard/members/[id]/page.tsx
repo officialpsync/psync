@@ -37,6 +37,8 @@ type Member = {
   food_intolerances: string[] | string | null; allergies: string[] | string | null;
   spice_tolerance: string | null; notes: string | null; created_at: string;
   status?: string | null;
+  biometric_pin?: string | null;
+  member_code?: string | null;
   photo_url: string | null;
   branches: { name: string } | null;
 };
@@ -1360,6 +1362,7 @@ function MemberProfile() {
         <KV label="Age" value={member.date_of_birth ? `${ageFrom(member.date_of_birth)} years` : null} />
         <KV label="Date of birth" value={member.date_of_birth ? formatDate(member.date_of_birth, { year: true }) : null} />
         <KV label="Branch" value={member.branches?.name ?? null} />
+        <KV label="Biometric PIN" value={member.biometric_pin ?? member.member_code ?? null} />
       </section>
     ),
     notes: member.notes ? (

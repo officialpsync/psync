@@ -75,6 +75,8 @@ export default function EditMemberPage() {
   const [sex, setSex] = useState<"" | "male" | "female">("");
   const [date_of_birth, setDob] = useState("");
   const [branch_id, setBranchId] = useState("");
+  const [biometric_pin, setBiometricPin] = useState("");
+  const [initialBiometricPin, setInitialBiometricPin] = useState("");
 
   // Body, goals, activity
   const [height_cm, setHeight] = useState("");
@@ -116,6 +118,8 @@ export default function EditMemberPage() {
       setSex(m.sex ?? "");
       setDob(m.date_of_birth ?? "");
       setBranchId(m.branch_id ?? "");
+      setBiometricPin(m.biometric_pin ?? "");
+      setInitialBiometricPin(m.biometric_pin ?? "");
       setHeight(m.height_cm != null ? String(m.height_cm) : "");
       setWeight(m.weight_kg != null ? String(m.weight_kg) : "");
       setPrimaryGoal(m.primary_goal ?? "");
@@ -147,34 +151,42 @@ export default function EditMemberPage() {
     setSaving(true);
     setError("");
 
+    const patch: Record<string, unknown> = {
+      full_name: full_name.trim(),
+      phone: phone || null,
+      email: email || null,
+      sex: sex || null,
+      date_of_birth: date_of_birth || null,
+      branch_id: branch_id || null,
+      height_cm: height_cm ? parseFloat(height_cm) : null,
+      weight_kg: weight_kg ? parseFloat(weight_kg) : null,
+      primary_goal: primary_goal || null,
+      diet_type: diet_type || null,
+      job_activity: job_activity || null,
+      exercise_days_per_week: exercise_days_per_week ? parseInt(exercise_days_per_week) : null,
+      spice_tolerance: spice_tolerance || null,
+      medical_conditions: medical_conditions.length > 0 ? medical_conditions : null,
+      gut_symptoms: gut_symptoms.length > 0 ? gut_symptoms : null,
+      food_intolerances: food_intolerances.length > 0 ? food_intolerances : null,
+      allergies: allergies.trim()
+        ? allergies.split(",").map((s) => s.trim()).filter(Boolean)
+        : null,
+      notes: notes || null,
+    };
+    if (biometric_pin.trim() !== initialBiometricPin) {
+      patch.biometric_pin = biometric_pin.trim() || null;
+    }
+
     const { error: updateErr } = await supabase
       .from("members")
-      .update({
-        full_name: full_name.trim(),
-        phone: phone || null,
-        email: email || null,
-        sex: sex || null,
-        date_of_birth: date_of_birth || null,
-        branch_id: branch_id || null,
-        height_cm: height_cm ? parseFloat(height_cm) : null,
-        weight_kg: weight_kg ? parseFloat(weight_kg) : null,
-        primary_goal: primary_goal || null,
-        diet_type: diet_type || null,
-        job_activity: job_activity || null,
-        exercise_days_per_week: exercise_days_per_week ? parseInt(exercise_days_per_week) : null,
-        spice_tolerance: spice_tolerance || null,
-        medical_conditions: medical_conditions.length > 0 ? medical_conditions : null,
-        gut_symptoms: gut_symptoms.length > 0 ? gut_symptoms : null,
-        food_intolerances: food_intolerances.length > 0 ? food_intolerances : null,
-        allergies: allergies.trim()
-          ? allergies.split(",").map((s) => s.trim()).filter(Boolean)
-          : null,
-        notes: notes || null,
-      })
+      .update(patch)
       .eq("id", id);
 
     if (updateErr) {
-      setError(updateErr.message || "Couldn't save changes. Try again.");
+      const msg = updateErr.code === "23505"
+        ? "That biometric PIN is already assigned to another member."
+        : (updateErr.message || "Couldn't save changes. Try again.");
+      setError(msg);
       setSaving(false);
       return;
     }
@@ -313,6 +325,10 @@ export default function EditMemberPage() {
               <label className="me-field">
                 <span className="me-label">Date of birth<Optional />{age !== null && <em className="me-inline">{age} years</em>}</span>
                 <input className="ps-input" type="date" value={date_of_birth} onChange={(e) => setDob(e.target.value)} />
+              </label>
+              <label className="me-field">
+                <span className="me-label">Biometric device PIN<Optional /></span>
+                <input className="ps-input ps-num" value={biometric_pin} onChange={(e) => setBiometricPin(e.target.value)} placeholder="e.g. 101" autoComplete="off" />
               </label>
               {branches.length > 1 && (
                 <label className="me-field me-span-2">

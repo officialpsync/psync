@@ -10,12 +10,29 @@ type AttendanceLog = {
   members: { full_name: string; phone: string | null; photo_url?: string | null } | null;
 };
 
-type Member = { id: string; full_name: string; phone: string | null; photo_url?: string | null };
+type Member = {
+  id: string; full_name: string; phone: string | null; photo_url?: string | null;
+  biometric_pin?: string | null; member_code?: string | null;
+};
 
 const supabase = createClient();
 
 const LOG_ROW = cols("minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 120px", "minmax(0,1fr) auto");
 const PICK_ROW = cols("minmax(0,1fr) auto", "minmax(0,1fr) auto");
+
+function startOfLocalTodayIso(): string {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString();
+}
+
+function formatMethodLabel(method: string | null): string | null {
+  if (!method || method === "manual") return null;
+  if (method.startsWith("biometric_")) {
+    const kind = method.slice("biometric_".length).replace(/_/g, " ");
+    return kind.charAt(0).toUpperCase() + kind.slice(1);
+  }
+  return method.charAt(0).toUpperCase() + method.slice(1);
+}
 
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
@@ -36,38 +53,65 @@ export default function AttendancePage() {
   const [memberSearch, setMemberSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [today, setToday] = useState("");
+  const [todayStart, setTodayStart] = useState("");
   const { toast, show } = useToast();
 
-  useEffect(() => {
-    setToday(new Date().toISOString().split("T")[0]);
-  }, []);
-
-  const load = useCallback(async (oid: string, todayStr: string) => {
+  const load = useCallback(async (oid: string, sinceIso: string) => {
     const { data } = await supabase
       .from("attendance_logs")
       .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url)")
       .eq("org_id", oid)
-      .gte("check_in_at", `${todayStr}T00:00:00`)
+      .gte("check_in_at", sinceIso)
       .order("check_in_at", { ascending: false });
-    setLogs((data as AttendanceLog[]) || []);
+    setLogs((data as unknown as AttendanceLog[]) || []);
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    if (!today) return;
     async function init() {
+      const sinceIso = startOfLocalTodayIso();
+      setTodayStart(sinceIso);
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       const { data: roleData } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
       if (!roleData) return;
       setOrgId(roleData.org_id);
-      const { data: memberData } = await supabase.from("members").select("id, full_name, phone, photo_url").eq("org_id", roleData.org_id).order("full_name");
-      setMembers((memberData as Member[]) || []);
-      await load(roleData.org_id, today);
+      const res = await supabase
+        .from("members")
+        .select("id, full_name, phone, photo_url, biometric_pin, member_code")
+        .eq("org_id", roleData.org_id)
+        .order("full_name");
+      if (res.error && /biometric_pin/i.test(res.error.message)) {
+        const fb = await supabase
+          .from("members")
+          .select("id, full_name, phone, photo_url, member_code")
+          .eq("org_id", roleData.org_id)
+          .order("full_name");
+        setMembers((fb.data as Member[]) || []);
+      } else {
+        setMembers((res.data as Member[]) || []);
+      }
+      await load(roleData.org_id, sinceIso);
     }
     init();
-  }, [today, load]);
+  }, [load]);
+
+  useEffect(() => {
+    if (!orgId || !todayStart) return;
+    const ch = supabase
+      .channel(`attendance-live-${orgId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "attendance_logs", filter: `org_id=eq.${orgId}` },
+        () => {
+          load(orgId, todayStart);
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [orgId, todayStart, load]);
 
   const insideIds = useMemo(
     () => new Set(logs.filter((l) => !l.check_out_at).map((l) => l.member_id)),
@@ -75,13 +119,13 @@ export default function AttendancePage() {
   );
 
   async function checkIn(member: Member) {
-    if (!orgId || !today) return;
+    if (!orgId || !todayStart) return;
     setBusyId(member.id);
     const { error } = await supabase.from("attendance_logs").insert({
       org_id: orgId, member_id: member.id, method: "manual",
       check_in_at: new Date().toISOString(),
     });
-    await load(orgId, today);
+    await load(orgId, todayStart);
     setBusyId(null);
     if (!error) {
       setMemberSearch("");
@@ -92,17 +136,25 @@ export default function AttendancePage() {
   }
 
   async function checkOut(log: AttendanceLog) {
-    if (!orgId || !today) return;
+    if (!orgId || !todayStart) return;
     setBusyId(log.id);
     await supabase.from("attendance_logs").update({ check_out_at: new Date().toISOString() }).eq("id", log.id);
-    await load(orgId, today);
+    await load(orgId, todayStart);
     setBusyId(null);
     show(`${(log.members?.full_name || "Member").split(" ")[0]} checked out`);
   }
 
   const mq = memberSearch.trim().toLowerCase();
-  const matches = mq.length > 1
-    ? members.filter((m) => m.full_name.toLowerCase().includes(mq) || (m.phone || "").includes(mq)).slice(0, 6)
+  const matches = mq.length > 0
+    ? members
+        .filter(
+          (m) =>
+            m.full_name.toLowerCase().includes(mq) ||
+            (m.phone || "").includes(mq) ||
+            (m.biometric_pin || "").toLowerCase() === mq ||
+            (m.member_code || "").toLowerCase().includes(mq)
+        )
+        .slice(0, 6)
     : [];
 
   const filteredLogs = logs.filter((l) => (l.members?.full_name || "").toLowerCase().includes(search.trim().toLowerCase()));
@@ -121,11 +173,11 @@ export default function AttendancePage() {
 
       {/* Check-in */}
       <section className="ps-card">
-        <div className="ps-card-body" style={{ paddingBottom: matches.length || mq.length > 1 ? 12 : undefined }}>
+        <div className="ps-card-body" style={{ paddingBottom: matches.length || mq.length > 0 ? 12 : undefined }}>
           <div className="ps-card-head" style={{ marginBottom: 14 }}>
             <div>
               <h2 className="ps-card-title">Check someone in</h2>
-              <p className="ps-card-sub">Search by name or phone number.</p>
+              <p className="ps-card-sub">Search by name, phone, or biometric PIN.</p>
             </div>
           </div>
           <div className="ps-input-wrap">
@@ -136,13 +188,13 @@ export default function AttendancePage() {
               enterKeyHint="search"
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
-              placeholder="Start typing a name"
+              placeholder="Start typing a name or PIN"
               aria-label="Find member to check in"
             />
           </div>
         </div>
 
-        {mq.length > 1 && (
+        {mq.length > 0 && (
           <div style={{ borderTop: "1px solid var(--separator)" }}>
             {matches.length === 0 ? (
               <div className="ps-cell" style={{ padding: "16px 24px", color: "var(--text-tertiary)" }}>
@@ -157,7 +209,10 @@ export default function AttendancePage() {
                       <Avatar name={m.full_name} src={m.photo_url} />
                       <div>
                         <div className="ps-cell-title">{m.full_name}</div>
-                        <div className="ps-cell-sub">{m.phone || "No phone"}</div>
+                        <div className="ps-cell-sub">
+                          {m.phone || "No phone"}
+                          {m.biometric_pin ? ` · PIN ${m.biometric_pin}` : m.member_code ? ` · ${m.member_code}` : ""}
+                        </div>
                       </div>
                     </div>
                     {inside ? (
@@ -229,6 +284,7 @@ export default function AttendancePage() {
               const isOpen = !log.check_out_at;
               const dur = duration(log.check_in_at, log.check_out_at);
               const name = log.members?.full_name || "Unknown member";
+              const methodLabel = formatMethodLabel(log.method);
               return (
                 <div
                   key={log.id}
@@ -238,7 +294,17 @@ export default function AttendancePage() {
                   <div className="ps-person">
                     <Avatar name={name} src={log.members?.photo_url} />
                     <div>
-                      <div className="ps-cell-title">{name}</div>
+                      <div className="ps-cell-title">
+                        {name}
+                        {methodLabel && (
+                          <span
+                            className="ps-badge"
+                            style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
+                          >
+                            {methodLabel}
+                          </span>
+                        )}
+                      </div>
                       <div className="ps-cell-sub ps-show-sm">
                         {isOpen
                           ? `In since ${formatTime(log.check_in_at)}`
