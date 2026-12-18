@@ -8,7 +8,7 @@ import { BiometricSyncPanel } from "../components/BiometricSyncPanel";
 
 type AttendanceLog = {
   id: string; member_id: string; check_in_at: string; check_out_at: string | null; method: string | null;
-  members: { full_name: string; phone: string | null; photo_url?: string | null } | null;
+  members: { full_name: string; phone: string | null; photo_url?: string | null; biometric_pin?: string | null } | null;
 };
 
 type Member = {
@@ -46,6 +46,19 @@ function duration(inTime: string, outTime: string | null) {
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
+// Shows whether this member is bound to a biometric PIN on the gateway.
+function BindingBadge({ pin }: { pin?: string | null }) {
+  return (
+    <span
+      className={`ps-badge${pin ? " ps-badge--green" : ""}`}
+      style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
+      title={pin ? `Bound to PIN ${pin}` : "Not bound to a biometric PIN yet"}
+    >
+      {pin ? `PIN ${pin}` : "No PIN"}
+    </span>
+  );
+}
+
 export default function AttendancePage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -58,14 +71,45 @@ export default function AttendancePage() {
   const { toast, show } = useToast();
 
   const load = useCallback(async (oid: string, sinceIso: string) => {
-    const { data } = await supabase
+    const selectCols =
+      "id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url, biometric_pin)";
+    let res = await supabase
       .from("attendance_logs")
-      .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url)")
+      .select(selectCols)
       .eq("org_id", oid)
       .gte("check_in_at", sinceIso)
       .order("check_in_at", { ascending: false });
-    setLogs((data as unknown as AttendanceLog[]) || []);
+    if (res.error && /biometric_pin/i.test(res.error.message)) {
+      // Schema without members.biometric_pin yet — fall back to the plain select.
+      res = await supabase
+        .from("attendance_logs")
+        .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url)")
+        .eq("org_id", oid)
+        .gte("check_in_at", sinceIso)
+        .order("check_in_at", { ascending: false });
+    }
+    setLogs((res.data as unknown as AttendanceLog[]) || []);
     setLoading(false);
+  }, []);
+
+  // Members carry the binding indicator (biometric_pin) — reload after any
+  // bind/unbind from the panel so the badges stay fresh.
+  const loadMembers = useCallback(async (oid: string) => {
+    const res = await supabase
+      .from("members")
+      .select("id, full_name, phone, photo_url, biometric_pin, member_code")
+      .eq("org_id", oid)
+      .order("full_name");
+    if (res.error && /biometric_pin/i.test(res.error.message)) {
+      const fb = await supabase
+        .from("members")
+        .select("id, full_name, phone, photo_url, member_code")
+        .eq("org_id", oid)
+        .order("full_name");
+      setMembers((fb.data as Member[]) || []);
+    } else {
+      setMembers((res.data as Member[]) || []);
+    }
   }, []);
 
   useEffect(() => {
@@ -77,25 +121,11 @@ export default function AttendancePage() {
       const { data: roleData } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
       if (!roleData) return;
       setOrgId(roleData.org_id);
-      const res = await supabase
-        .from("members")
-        .select("id, full_name, phone, photo_url, biometric_pin, member_code")
-        .eq("org_id", roleData.org_id)
-        .order("full_name");
-      if (res.error && /biometric_pin/i.test(res.error.message)) {
-        const fb = await supabase
-          .from("members")
-          .select("id, full_name, phone, photo_url, member_code")
-          .eq("org_id", roleData.org_id)
-          .order("full_name");
-        setMembers((fb.data as Member[]) || []);
-      } else {
-        setMembers((res.data as Member[]) || []);
-      }
+      await loadMembers(roleData.org_id);
       await load(roleData.org_id, sinceIso);
     }
     init();
-  }, [load]);
+  }, [load, loadMembers]);
 
   useEffect(() => {
     if (!orgId || !todayStart) return;
@@ -178,7 +208,10 @@ export default function AttendancePage() {
         compact
         onToast={(msg, tone) => show(msg, tone === "error" ? "error" : undefined)}
         onSynced={() => {
-          if (orgId && todayStart) load(orgId, todayStart);
+          if (orgId && todayStart) {
+            load(orgId, todayStart);
+            loadMembers(orgId);
+          }
         }}
       />
 
@@ -219,10 +252,13 @@ export default function AttendancePage() {
                     <div className="ps-person">
                       <Avatar name={m.full_name} src={m.photo_url} />
                       <div>
-                        <div className="ps-cell-title">{m.full_name}</div>
+                        <div className="ps-cell-title">
+                          {m.full_name}
+                          <BindingBadge pin={m.biometric_pin} />
+                        </div>
                         <div className="ps-cell-sub">
                           {m.phone || "No phone"}
-                          {m.biometric_pin ? ` · PIN ${m.biometric_pin}` : m.member_code ? ` · ${m.member_code}` : ""}
+                          {m.member_code ? ` · ${m.member_code}` : ""}
                         </div>
                       </div>
                     </div>
@@ -315,6 +351,7 @@ export default function AttendancePage() {
                             {methodLabel}
                           </span>
                         )}
+                        <BindingBadge pin={log.members?.biometric_pin} />
                       </div>
                       <div className="ps-cell-sub ps-show-sm">
                         {isOpen

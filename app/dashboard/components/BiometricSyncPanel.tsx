@@ -114,7 +114,9 @@ export function BiometricSyncPanel({
   const [loading, setLoading] = useState(true);
   const [gatewayErr, setGatewayErr] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(!compact);
+  // PIN binding is open by default (including compact/attendance usage);
+  // the "Bind PINs / Hide PIN binding" toggle still collapses it.
+  const [expanded, setExpanded] = useState(true);
 
   // Per-PIN member binding selection
   const [pinSelections, setPinSelections] = useState<Record<string, string>>({});

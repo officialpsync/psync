@@ -5,7 +5,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { createClient } from "@/lib/supabase";
 import {
-  Wallet, UserCheck, ArrowUpRight, ArrowDownRight, Check, ChevronRight, ChevronUp, ChevronDown, Users, IndianRupee, CalendarDays, SlidersHorizontal, Sparkles, Activity, RotateCcw, GripVertical, EyeOff, LayoutGrid, CalendarClock, Sun, LogOut, UsersRound,
+  Wallet, UserCheck, ArrowUpRight, ArrowDownRight, Check, ChevronRight, ChevronUp, ChevronDown, Users, IndianRupee, CalendarDays, SlidersHorizontal, Sparkles, Activity, RotateCcw, GripVertical, EyeOff, LayoutGrid, CalendarClock, Sun, LogOut, UsersRound, Fingerprint,
 } from "lucide-react";
 import {
   ComposedChart, AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell,
@@ -33,6 +33,7 @@ import { useOverviewControls, type SheetTab } from "./components/DashboardTopBar
 type Stats = {
   // today
   revenueToday: number; paymentsToday: number; checkinsToday: number; checkoutsToday: number; newMembersToday: number;
+  insideToday: number; biometricToday: number;
   newLeadsToday: number; followupsDue: number; followupsOverdue: number; expiringToday: number; classesToday: number;
   // month to date
   revenueMtd: number; revenueMtdPrev: number; paymentsMtd: number;
@@ -52,6 +53,9 @@ type VisitRow = { id: string; check_in_at: string; check_out_at: string | null; 
 type ClassRow = { id: string; name: string; trainer_name: string | null; start_time: string; duration_mins: number; color: string | null };
 type TaskRow = { id: string; title: string; sub: string; overdue: boolean; href: string; kind: "followup" | "expiring" };
 type Tone = "blue" | "green" | "purple" | "amber";
+// Gateway (psync-gateway) sync status for the Gym Snapshot strip.
+// status: device status from the gateway, or "NONE" / "UNAVAILABLE" sentinels.
+type BioSync = { status: string; online: boolean; lastSeen: string | null; unmatched: number };
 
 /* ───────────────────────── Number formatting ───────────────────────── */
 
@@ -345,6 +349,7 @@ export default function DashboardPage() {
   const isManager = !roleData.loading && (roleData.staff_role === "owner" || roleData.staff_role === "manager");
 
   const [stats, setStats] = useState<Stats | null>(null);
+  const [bioSync, setBioSync] = useState<BioSync | null>(null);
   const [revenue, setRevenue] = useState<Point[]>([]);   // 12 months, oldest first, paise
   const [week, setWeek] = useState<Point[]>([]);
   const [expiring, setExpiring] = useState<ExpiringRow[] | null>(null);
@@ -476,8 +481,39 @@ export default function DashboardPage() {
           .order("follow_up_at").limit(5),
         supabase.from("staff").select("*", head).eq("org_id", oid).eq("is_active", true),
         supabase.from("classes").select("*", head).eq("org_id", oid).eq("is_active", true),
-        supabase.from("attendance_logs").select("check_in_at, check_out_at").eq("org_id", oid).gte("check_in_at", iso(earliest)),
+        supabase.from("attendance_logs").select("check_in_at, check_out_at, method").eq("org_id", oid).gte("check_in_at", iso(earliest)),
       ]);
+
+      // Gateway sync status for the Gym Snapshot strip (cookie-authenticated proxy).
+      try {
+        const [devRes, unmRes] = await Promise.all([
+          fetch("/api/biometric/devices", { cache: "no-store" }),
+          fetch("/api/biometric/attendance/unmatched?limit=200", { cache: "no-store" }),
+        ]);
+        let status = "UNAVAILABLE";
+        let online = false;
+        let lastSeen: string | null = null;
+        if (devRes.ok) {
+          const j = await devRes.json().catch(() => ({}));
+          const list = (j.devices || []) as { status: string; last_seen_at: string | null }[];
+          const dev = list.find((d) => d.status === "ACTIVE") || list[0] || null;
+          if (dev) {
+            status = dev.status;
+            online = dev.status === "ACTIVE";
+            lastSeen = dev.last_seen_at;
+          } else {
+            status = "NONE";
+          }
+        }
+        let unmatched = 0;
+        if (unmRes.ok) {
+          const j = await unmRes.json().catch(() => ({}));
+          unmatched = Array.isArray(j.attendance) ? j.attendance.length : 0;
+        }
+        setBioSync({ status, online, lastSeen, unmatched });
+      } catch {
+        setBioSync({ status: "UNAVAILABLE", online: false, lastSeen: null, unmatched: 0 });
+      }
 
       // Revenue: 12 monthly buckets, plus today, MTD and the same days last month
       const months: Point[] = [];
@@ -497,11 +533,15 @@ export default function DashboardPage() {
       });
       setRevenue(months);
 
-      let ciWeek = 0, coWeek = 0, ciMonth = 0, coMonth = 0, coToday = 0;
-      (attendancePeriod?.data || []).forEach((a: { check_in_at: string; check_out_at: string | null }) => {
+      let ciWeek = 0, coWeek = 0, ciMonth = 0, coMonth = 0, coToday = 0, insideToday = 0, biometricToday = 0;
+      (attendancePeriod?.data || []).forEach((a: { check_in_at: string; check_out_at: string | null; method?: string | null }) => {
         const inD = new Date(a.check_in_at);
         if (inD >= weekStart) ciWeek++;
         if (inD >= monthStart) ciMonth++;
+        if (inD >= todayStart) {
+          if (!a.check_out_at) insideToday++;
+          if ((a.method || "").startsWith("biometric_")) biometricToday++;
+        }
         if (a.check_out_at) {
           const outD = new Date(a.check_out_at);
           if (outD >= todayStart) coToday++;
@@ -529,6 +569,8 @@ export default function DashboardPage() {
         revenueToday, paymentsToday,
         checkinsToday: days[6].value,
         checkoutsToday: coToday,
+        insideToday,
+        biometricToday,
         newMembersToday: newToday.count || 0,
         newLeadsToday: leadsToday.count || 0,
         followupsDue: fuDue.count || 0,
@@ -903,6 +945,26 @@ export default function DashboardPage() {
 
         const periodLabel = isToday ? "Today" : isWeekly ? "This week" : "This month";
 
+        // Biometric gateway sync facts (device status, unmapped punches, seen-at)
+        // shown alongside today's check-ins — mirrors the attendance page.
+        const bioPill =
+          bioSync && bioSync.status !== "NONE" && bioSync.status !== "UNAVAILABLE" ? (
+            <span className={`ps-badge ${bioSync.online ? "ps-badge--green" : "ps-badge--amber"}`}>
+              {bioSync.online ? "Online" : bioSync.status === "ERROR" ? "Error" : "Idle"}
+            </span>
+          ) : null;
+        const bioSub = !bioSync
+          ? "Checking biometric device…"
+          : bioSync.status === "NONE"
+          ? "No biometric device assigned — open Attendance to connect one"
+          : bioSync.status === "UNAVAILABLE"
+          ? "Sync status unavailable"
+          : [
+              `${fullNum(stats?.biometricToday ?? 0)} via biometric`,
+              `${bioSync.unmatched}${bioSync.unmatched >= 200 ? "+" : ""} unmapped punch${bioSync.unmatched === 1 ? "" : "es"}`,
+              bioSync.lastSeen ? `Device seen ${ago(bioSync.lastSeen)}` : "Device never seen",
+            ].join(" · ");
+
         return (
           <section className="db-card db-pad db-updates-card">
             <div className="db-card-head" style={{ alignItems: "center" }}>
@@ -999,6 +1061,29 @@ export default function DashboardPage() {
                 <div className="db-update-val">{stats === null ? "-" : fullNum(curStaff)}</div>
                 <div className="db-update-lbl">Employees</div>
                 <div className="db-update-sub">Active staff</div>
+              </Link>
+
+              {/* Biometric gateway sync: today's check-ins + the essentials the
+                  attendance page shows (in gym now, unmapped, device seen). */}
+              <Link
+                href="/dashboard/attendance"
+                className="db-update-cell db-tone-amber"
+                style={{ gridColumn: "1 / -1", flexDirection: "row", alignItems: "center", gap: 12 }}
+              >
+                <span className="db-update-icon" style={{ flexShrink: 0 }}>
+                  <Fingerprint size={15} strokeWidth={2.4} />
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="db-update-val" style={{ fontSize: 15 }}>
+                    {stats === null ? "-" : fullNum(stats.checkinsToday)} check-ins
+                    <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 500, color: "var(--text-tertiary)" }}>
+                      {stats === null ? "" : `${fullNum(stats.insideToday)} in gym now`}
+                    </span>
+                  </div>
+                  <div className="db-update-sub">{bioSub}</div>
+                </div>
+                {bioPill}
+                <ChevronRight size={13} className="db-update-chev" style={{ flexShrink: 0 }} />
               </Link>
             </div>
           </section>
