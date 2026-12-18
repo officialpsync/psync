@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { attendanceDay, isInGym, localDay as isoDay, summarizeAttendance } from "@/lib/attendance";
+import { readVisits, useAttendance, refreshAttendance } from "./components/useAttendance";
 import Link from "next/link";
 import clsx from "clsx";
 import { createClient } from "@/lib/supabase";
@@ -32,17 +34,14 @@ import { useOverviewControls, type SheetTab } from "./components/DashboardTopBar
 
 type Stats = {
   // today
-  revenueToday: number; paymentsToday: number; checkinsToday: number; checkoutsToday: number; newMembersToday: number;
-  insideToday: number; biometricToday: number;
+  revenueToday: number; paymentsToday: number; newMembersToday: number;
   newLeadsToday: number; followupsDue: number; followupsOverdue: number; expiringToday: number; classesToday: number;
   // month to date
   revenueMtd: number; revenueMtdPrev: number; paymentsMtd: number;
   newMembersMtd: number; newMembersMtdPrev: number;
-  checkinsMtd: number; checkinsMtdPrev: number;
   leadsMtd: number; leadsMtdPrev: number; conversionsMtd: number;
   activeMembers: number; activeLastMonth: number; expiring7: number;
   // period breakdown (weekly / monthly)
-  checkinsWeek: number; checkoutsWeek: number; checkoutsMtd: number;
   paymentsWeek: number; revenueWeek: number;
   activeStaff: number; classesTotal: number;
 };
@@ -108,7 +107,6 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const supabase = createClient();
 
 const pct = (now: number, prev: number) => (prev > 0 ? Math.round(((now - prev) / prev) * 100) : null);
-const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
 const fmt12 = (t: string) => {
   const [h, m] = t.split(":").map(Number);
@@ -342,6 +340,36 @@ function OrderList<T extends string>({
 /* ───────────────────────── Page ───────────────────────── */
 
 
+async function readAttendance(orgId: string, signal: AbortSignal) {
+  const now = new Date();
+  const { start, until } = attendanceDay(isoDay(now));
+  const year = now.getFullYear(), month = now.getMonth();
+  const weekStart = new Date(year, month, now.getDate() - 6).toISOString();
+  const monthStart = new Date(year, month, 1).toISOString();
+  const prevStart = new Date(year, month - 1, 1).toISOString();
+  const prevDays = Math.min(now.getDate(), new Date(year, month, 0).getDate());
+  const prevUntil = new Date(year, month - 1, prevDays + 1).toISOString();
+  const count = async (column: "check_in_at" | "check_out_at", from: string, to = until) => {
+    const result = await supabase.from("attendance_logs").select("id", { head: true, count: "exact" })
+      .eq("org_id", orgId).gte(column, from).lt(column, to).abortSignal(signal);
+    if (result.error) throw result.error;
+    return result.count ?? 0;
+  };
+  const [week, recent, checkinsMtd, checkinsMtdPrev, checkoutsToday, checkoutsWeek, checkoutsMtd] = await Promise.all([
+    readVisits(orgId, weekStart, until, signal),
+    supabase.from("attendance_logs").select("id, check_in_at, check_out_at, members(id, full_name, photo_url)")
+      .eq("org_id", orgId).lt("check_in_at", until).order("check_in_at", { ascending: false }).limit(6).abortSignal(signal),
+    count("check_in_at", monthStart), count("check_in_at", prevStart, prevUntil),
+    count("check_out_at", start), count("check_out_at", weekStart), count("check_out_at", monthStart),
+  ]);
+  if (recent.error) throw recent.error;
+  return {
+    ...summarizeAttendance(week, now),
+    visits: recent.data as unknown as VisitRow[],
+    checkinsMtd, checkinsMtdPrev, checkoutsToday, checkoutsWeek, checkoutsMtd,
+  };
+}
+
 export default function DashboardPage() {
   const roleData = useRole();
   // While the role resolves, nothing is visible, so staff never get a flash of owner-only data.
@@ -351,10 +379,12 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [bioSync, setBioSync] = useState<BioSync | null>(null);
   const [revenue, setRevenue] = useState<Point[]>([]);   // 12 months, oldest first, paise
-  const [week, setWeek] = useState<Point[]>([]);
+  const attendance = useAttendance(roleData.org_id, readAttendance);
+  const counts = attendance?.data;
+  const week = counts?.days ?? [];
   const [expiring, setExpiring] = useState<ExpiringRow[] | null>(null);
   const [payments, setPayments] = useState<PaymentRow[] | null>(null);
-  const [visits, setVisits] = useState<VisitRow[] | null>(null);
+  const visits = counts?.visits ?? null;
   const [classes, setClasses] = useState<ClassRow[] | null>(null);
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   const [checklist, setChecklist] = useState({ hasPlan: false, hasMember: false, hasBranch: false });
@@ -434,7 +464,6 @@ export default function DashboardPage() {
       const prevSameDay = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), prevMonthEnd.getDate()), 23, 59, 59);
       const yearStart = new Date(now.getFullYear(), now.getMonth() - 11, 1);
       const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-      const earliest = weekStart < monthStart ? weekStart : monthStart;
       const in7 = isoDay(new Date(Date.now() + 7 * 86400000));
       const in30 = isoDay(new Date(Date.now() + 30 * 86400000));
       const iso = (d: Date) => d.toISOString();
@@ -442,23 +471,20 @@ export default function DashboardPage() {
       const closed = "(converted,lost)";
 
       const [
-        active, lastActive, pay12m, visits7d, expCount, expTodayCount,
-        newToday, newMtd, newPrev, ciMtd, ciPrev,
+        active, lastActive, pay12m, expCount, expTodayCount,
+        newToday, newMtd, newPrev,
         leadsToday, leadsMtd, leadsPrev, convMtd, fuDue, fuOverdue,
-        plans, membersAll, branches, expList, payList, visitList, classList, fuList,
-        activeStaffCount, activeClassesCount, attendancePeriod,
+        plans, membersAll, branches, expList, payList, classList, fuList,
+        activeStaffCount, activeClassesCount,
       ] = await Promise.all([
         supabase.from("memberships").select("*", head).eq("org_id", oid).eq("status", "active"),
         supabase.from("memberships").select("*", head).eq("org_id", oid).lte("start_date", isoDay(prevMonthEnd)).gte("end_date", isoDay(prevStart)),
         supabase.from("payments").select("total_paise, paid_at").eq("org_id", oid).gte("paid_at", iso(yearStart)),
-        supabase.from("attendance_logs").select("check_in_at").eq("org_id", oid).gte("check_in_at", iso(weekStart)),
         supabase.from("memberships").select("*", head).eq("org_id", oid).eq("status", "active").gte("end_date", today).lte("end_date", in7),
         supabase.from("memberships").select("*", head).eq("org_id", oid).eq("status", "active").eq("end_date", today),
         supabase.from("members").select("*", head).eq("org_id", oid).gte("created_at", iso(todayStart)),
         supabase.from("members").select("*", head).eq("org_id", oid).gte("created_at", iso(monthStart)),
         supabase.from("members").select("*", head).eq("org_id", oid).gte("created_at", iso(prevStart)).lte("created_at", iso(prevSameDay)),
-        supabase.from("attendance_logs").select("*", head).eq("org_id", oid).gte("check_in_at", iso(monthStart)),
-        supabase.from("attendance_logs").select("*", head).eq("org_id", oid).gte("check_in_at", iso(prevStart)).lte("check_in_at", iso(prevSameDay)),
         supabase.from("leads").select("*", head).eq("org_id", oid).gte("created_at", iso(todayStart)),
         supabase.from("leads").select("*", head).eq("org_id", oid).gte("created_at", iso(monthStart)),
         supabase.from("leads").select("*", head).eq("org_id", oid).gte("created_at", iso(prevStart)).lte("created_at", iso(prevSameDay)),
@@ -472,8 +498,6 @@ export default function DashboardPage() {
           .eq("org_id", oid).eq("status", "active").gte("end_date", today).lte("end_date", in30).order("end_date").limit(30),
         supabase.from("payments").select("id, total_paise, paid_at, method, members(id, full_name, photo_url)")
           .eq("org_id", oid).order("paid_at", { ascending: false }).limit(50),
-        supabase.from("attendance_logs").select("id, check_in_at, check_out_at, members(id, full_name, photo_url)")
-          .eq("org_id", oid).order("check_in_at", { ascending: false }).limit(6),
         supabase.from("classes").select("id, name, trainer_name, start_time, duration_mins, color")
           .eq("org_id", oid).eq("is_active", true).eq("schedule_day", DAYS[now.getDay()]).order("start_time"),
         supabase.from("leads").select("id, full_name, follow_up_at")
@@ -481,7 +505,6 @@ export default function DashboardPage() {
           .order("follow_up_at").limit(5),
         supabase.from("staff").select("*", head).eq("org_id", oid).eq("is_active", true),
         supabase.from("classes").select("*", head).eq("org_id", oid).eq("is_active", true),
-        supabase.from("attendance_logs").select("check_in_at, check_out_at, method").eq("org_id", oid).gte("check_in_at", iso(earliest)),
       ]);
 
       // Gateway sync status for the Gym Snapshot strip (cookie-authenticated proxy).
@@ -533,44 +556,9 @@ export default function DashboardPage() {
       });
       setRevenue(months);
 
-      let ciWeek = 0, coWeek = 0, ciMonth = 0, coMonth = 0, coToday = 0, insideToday = 0, biometricToday = 0;
-      (attendancePeriod?.data || []).forEach((a: { check_in_at: string; check_out_at: string | null; method?: string | null }) => {
-        const inD = new Date(a.check_in_at);
-        if (inD >= weekStart) ciWeek++;
-        if (inD >= monthStart) ciMonth++;
-        if (inD >= todayStart) {
-          if (!a.check_out_at) insideToday++;
-          if ((a.method || "").startsWith("biometric_")) biometricToday++;
-        }
-        if (a.check_out_at) {
-          const outD = new Date(a.check_out_at);
-          if (outD >= todayStart) coToday++;
-          if (outD >= weekStart) coWeek++;
-          if (outD >= monthStart) coMonth++;
-        }
-      });
-
-      // Check-ins: last 7 days
-      const days: Point[] = [];
-      const keyIndex: Record<string, number> = {};
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-        keyIndex[isoDay(d)] = days.length;
-        days.push({ label: d.toLocaleDateString("en-IN", { weekday: "short" }), value: 0 });
-      }
-      (visits7d.data || []).forEach((v: { check_in_at: string }) => {
-        const k = isoDay(new Date(v.check_in_at));
-        if (k in keyIndex) days[keyIndex[k]].value++;
-      });
-      setWeek(days);
-
       const classRows = (classList.data as ClassRow[]) || [];
       setStats({
         revenueToday, paymentsToday,
-        checkinsToday: days[6].value,
-        checkoutsToday: coToday,
-        insideToday,
-        biometricToday,
         newMembersToday: newToday.count || 0,
         newLeadsToday: leadsToday.count || 0,
         followupsDue: fuDue.count || 0,
@@ -579,14 +567,10 @@ export default function DashboardPage() {
         classesToday: classRows.length,
         revenueMtd, revenueMtdPrev, paymentsMtd,
         newMembersMtd: newMtd.count || 0, newMembersMtdPrev: newPrev.count || 0,
-        checkinsMtd: ciMtd.count || 0, checkinsMtdPrev: ciPrev.count || 0,
         leadsMtd: leadsMtd.count || 0, leadsMtdPrev: leadsPrev.count || 0,
         conversionsMtd: convMtd.count || 0,
         activeMembers: active.count || 0, activeLastMonth: lastActive.count || 0,
         expiring7: expCount.count || 0,
-        checkinsWeek: ciWeek,
-        checkoutsWeek: coWeek,
-        checkoutsMtd: coMonth,
         paymentsWeek,
         revenueWeek,
         activeStaff: activeStaffCount.count || 0,
@@ -596,7 +580,6 @@ export default function DashboardPage() {
       const expRows = (expList.data as unknown as ExpiringRow[]) || [];
       setExpiring(expRows);
       setPayments((payList.data as unknown as PaymentRow[]) || []);
-      setVisits((visitList.data as unknown as VisitRow[]) || []);
       setClasses(classRows);
       setChecklist({ hasPlan: (plans.count || 0) > 0, hasMember: (membersAll.count || 0) > 0, hasBranch: (branches.count || 0) > 0 });
 
@@ -625,10 +608,10 @@ export default function DashboardPage() {
   /* ── Derived ── */
 
   const full = prefs.fullNumbers;
-  const turnout = stats && stats.activeMembers > 0 ? Math.min(100, Math.round((stats.checkinsToday / stats.activeMembers) * 100)) : 0;
+  const turnout = counts && stats && stats.activeMembers > 0 ? Math.min(100, Math.round((counts.visitorsToday / stats.activeMembers) * 100)) : 0;
   const revenueSeries = useMemo(() => revenue.slice(12 - prefs.revenueMonths), [revenue, prefs.revenueMonths]);
   const revenueTotal = useMemo(() => revenueSeries.reduce((s, p) => s + p.value, 0), [revenueSeries]);
-  const weekTotal = useMemo(() => week.reduce((s, p) => s + p.value, 0), [week]);
+  const weekTotal = counts?.checkinsWeek ?? 0;
 
   const expiringFiltered = useMemo(() => {
     if (!expiring) return null;
@@ -655,15 +638,16 @@ export default function DashboardPage() {
   }, [payments, paymentPeriod]);
 
   function metric(id: MetricId): { value: React.ReactNode; foot: React.ReactNode } {
-    if (!stats) return { value: <Skeleton w={64} h={22} />, foot: "\u00a0" };
+    const pending = { value: <Skeleton w={64} h={22} />, foot: "\u00a0" };
+    if (!stats) return pending;
     const s = stats;
     const n = (v: number, money?: boolean) => <Num v={v} money={money} full={full} />;
     const vs = (now: number, prev: number) => <><Trend value={pct(now, prev)} /> <span>vs last month</span></>;
     switch (id) {
       case "revenue_today": return { value: n(s.revenueToday, true), foot: `${s.paymentsToday} ${plural(s.paymentsToday, "payment")}` };
       case "payments_today": return { value: n(s.paymentsToday), foot: "recorded today" };
-      case "checkins_today": return { value: n(s.checkinsToday), foot: `${turnout}% of active` };
-      case "turnout_today": return { value: `${turnout}%`, foot: `${fullNum(s.checkinsToday)} of ${fullNum(s.activeMembers)}` };
+      case "checkins_today": return counts ? { value: n(counts.checkinsToday), foot: `${turnout}% of active` } : pending;
+      case "turnout_today": return counts ? { value: `${turnout}%`, foot: `${fullNum(counts.visitorsToday)} of ${fullNum(s.activeMembers)}` } : pending;
       case "new_members_today": return { value: n(s.newMembersToday), foot: "joined today" };
       case "new_leads_today": return { value: n(s.newLeadsToday), foot: "added today" };
       case "followups_today": return {
@@ -679,7 +663,7 @@ export default function DashboardPage() {
       };
       case "new_members_mtd": return { value: n(s.newMembersMtd), foot: vs(s.newMembersMtd, s.newMembersMtdPrev) };
       case "active_members": return { value: n(s.activeMembers), foot: vs(s.activeMembers, s.activeLastMonth) };
-      case "checkins_mtd": return { value: n(s.checkinsMtd), foot: vs(s.checkinsMtd, s.checkinsMtdPrev) };
+      case "checkins_mtd": return counts ? { value: n(counts.checkinsMtd), foot: vs(counts.checkinsMtd, counts.checkinsMtdPrev) } : pending;
       case "leads_mtd": return { value: n(s.leadsMtd), foot: vs(s.leadsMtd, s.leadsMtdPrev) };
       case "conversions_mtd": return {
         value: n(s.conversionsMtd),
@@ -830,19 +814,19 @@ export default function DashboardPage() {
             </span>
           </div>
           <div className="db-hero-body db-hero-body--vertical">
-            <Ring count={stats ? stats.checkinsToday : null} pct={turnout} size={152} />
+            <Ring count={counts?.checkinsToday ?? null} pct={turnout} size={152} />
             <div className="db-hero-info">
               <div className="db-hero-meta-row">
                 <span className="db-hero-pill-pct">{turnout}% Turnout</span>
-                {stats && stats.activeMembers > 0 && (
-                  <span className="db-hero-pill-sub">{stats.checkinsToday} / {fullNum(stats.activeMembers)} active</span>
+                {counts && stats && stats.activeMembers > 0 && (
+                  <span className="db-hero-pill-sub">{counts.visitorsToday} / {fullNum(stats.activeMembers)} active</span>
                 )}
               </div>
               <div className="db-hero-sub">
-                {!stats ? "\u00a0" : stats.activeMembers > 0
-                  ? (stats.checkinsToday === 0
+                {!counts || !stats ? "\u00a0" : stats.activeMembers > 0
+                  ? (counts.checkinsToday === 0
                       ? "No check-ins recorded yet today"
-                      : `${stats.checkinsToday} visited · ${plural(stats.checkinsToday, "check-in")} recorded today`)
+                      : `${counts.visitorsToday} visited · ${counts.checkinsToday} ${plural(counts.checkinsToday, "check-in")} today`)
                   : "No active members yet"}
               </div>
             </div>
@@ -908,16 +892,16 @@ export default function DashboardPage() {
 
         const curActive = stats?.activeMembers ?? 0;
         const curCheckins = isToday
-          ? (stats?.checkinsToday ?? 0)
+          ? (counts?.checkinsToday ?? 0)
           : isWeekly
-          ? (stats?.checkinsWeek ?? stats?.checkinsToday ?? 0)
-          : (stats?.checkinsMtd ?? 0);
+          ? (counts?.checkinsWeek ?? 0)
+          : (counts?.checkinsMtd ?? 0);
 
         const curCheckouts = isToday
-          ? (stats?.checkoutsToday ?? 0)
+          ? (counts?.checkoutsToday ?? 0)
           : isWeekly
-          ? (stats?.checkoutsWeek ?? 0)
-          : (stats?.checkoutsMtd ?? 0);
+          ? (counts?.checkoutsWeek ?? 0)
+          : (counts?.checkoutsMtd ?? 0);
 
         const curPayCount = isToday
           ? (stats?.paymentsToday ?? 0)
@@ -943,7 +927,7 @@ export default function DashboardPage() {
           ? "Weekly overview & activity"
           : "Monthly overview & activity";
 
-        const periodLabel = isToday ? "Today" : isWeekly ? "This week" : "This month";
+        const periodLabel = isToday ? "Today" : isWeekly ? "Last 7 days" : "This month";
 
         // Biometric gateway sync facts (device status, unmapped punches, seen-at)
         // shown alongside today's check-ins — mirrors the attendance page.
@@ -960,7 +944,7 @@ export default function DashboardPage() {
           : bioSync.status === "UNAVAILABLE"
           ? "Sync status unavailable"
           : [
-              `${fullNum(stats?.biometricToday ?? 0)} via biometric`,
+              `${fullNum(counts?.biometricToday ?? 0)} via biometric`,
               `${bioSync.unmatched}${bioSync.unmatched >= 200 ? "+" : ""} unmapped punch${bioSync.unmatched === 1 ? "" : "es"}`,
               bioSync.lastSeen ? `Device seen ${ago(bioSync.lastSeen)}` : "Device never seen",
             ].join(" · ");
@@ -1016,7 +1000,7 @@ export default function DashboardPage() {
                   <span className="db-update-icon"><UserCheck size={15} strokeWidth={2.4} /></span>
                   <ChevronRight size={13} className="db-update-chev" />
                 </div>
-                <div className="db-update-val">{stats === null ? "-" : fullNum(curCheckins)}</div>
+                <div className="db-update-val">{!counts ? "-" : fullNum(curCheckins)}</div>
                 <div className="db-update-lbl">Check in</div>
                 <div className="db-update-sub">{periodLabel}</div>
               </Link>
@@ -1026,7 +1010,7 @@ export default function DashboardPage() {
                   <span className="db-update-icon"><LogOut size={15} strokeWidth={2.4} /></span>
                   <ChevronRight size={13} className="db-update-chev" />
                 </div>
-                <div className="db-update-val">{stats === null ? "-" : fullNum(curCheckouts)}</div>
+                <div className="db-update-val">{!counts ? "-" : fullNum(curCheckouts)}</div>
                 <div className="db-update-lbl">Check out</div>
                 <div className="db-update-sub">{periodLabel}</div>
               </Link>
@@ -1075,9 +1059,9 @@ export default function DashboardPage() {
                 </span>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="db-update-val" style={{ fontSize: 15 }}>
-                    {stats === null ? "-" : fullNum(stats.checkinsToday)} check-ins
+                    {!counts ? "-" : fullNum(counts.checkinsToday)} {plural(counts?.checkinsToday ?? 0, "check-in")}
                     <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 500, color: "var(--text-tertiary)" }}>
-                      {stats === null ? "" : `${fullNum(stats.insideToday)} in gym now`}
+                      {!counts ? "" : `${fullNum(counts.inside.size)} in gym now`}
                     </span>
                   </div>
                   <div className="db-update-sub">{bioSub}</div>
@@ -1309,7 +1293,7 @@ export default function DashboardPage() {
                     <div className="db-row-title">{v.members?.full_name ?? "Member"}</div>
                     <div className="db-row-sub">{v.check_out_at ? "Checked out" : "Checked in"} · {ago(v.check_out_at ?? v.check_in_at)}</div>
                   </div>
-                  {!v.check_out_at && <span className="db-pill db-pill--green"><span className="db-live-dot db-live-dot--green" />In gym</span>}
+                  {isInGym(v) && <span className="db-pill db-pill--green"><span className="db-live-dot db-live-dot--green" />In gym</span>}
                 </div>
               ))}
             </div>
@@ -1363,6 +1347,7 @@ export default function DashboardPage() {
   return (
     <div className={clsx("ps-page db ov", editing && "dz-editing")}>
       <DesignStyles />
+      {attendance?.failed && <p role="alert">Couldn’t refresh attendance. <button className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => refreshAttendance(roleData.org_id)}>Retry</button></p>}
       <style>{OV_CSS}</style>
 
       {editing && (

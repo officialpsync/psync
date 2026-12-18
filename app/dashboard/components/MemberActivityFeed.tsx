@@ -8,6 +8,7 @@ import {
   IndianRupee, ShieldCheck, UserPlus, Sparkles, ExternalLink,
   Clock, CheckCheck, ChevronRight, Activity, Bell
 } from "lucide-react";
+import { useCheckInActivity, refreshAttendance } from "@/app/dashboard/components/useAttendance";
 import { createClient } from "@/lib/supabase";
 
 export type ActivityCategory = "all" | "check_in" | "booking" | "payment" | "membership" | "onboarding";
@@ -58,7 +59,10 @@ export function MemberActivityFeed({
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [coords, setCoords] = useState<{ top: number; right: number } | null>(null);
-  const [activities, setActivities] = useState<RealActivityItem[]>([]);
+  const [otherActivities, setActivities] = useState<RealActivityItem[]>([]);
+  const checkins = useCheckInActivity(orgId);
+  const activities = useMemo(() => [...otherActivities, ...(checkins?.data ?? [])]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)), [otherActivities, checkins]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<ActivityCategory>("all");
   const [lastRead, setLastRead] = useState<string>("");
@@ -109,15 +113,7 @@ export function MemberActivityFeed({
     setLoading(true);
 
     try {
-      const [attRes, bkRes, payRes, memsRes, mshipsRes, onbRes] = await Promise.allSettled([
-        // 1. Attendance check-ins & check-outs
-        supabase
-          .from("attendance_logs")
-          .select("id, check_in_at, check_out_at, method, member_id, members(id, full_name, phone)")
-          .eq("org_id", orgId)
-          .order("check_in_at", { ascending: false })
-          .limit(20),
-
+      const [bkRes, payRes, memsRes, mshipsRes, onbRes] = await Promise.allSettled([
         // 2. Class bookings by members in app
         supabase
           .from("class_bookings")
@@ -160,27 +156,6 @@ export function MemberActivityFeed({
       ]);
 
       const items: RealActivityItem[] = [];
-
-      // Process Attendance
-      if (attRes.status === "fulfilled" && attRes.value.data) {
-        attRes.value.data.forEach((a: any) => {
-          const name = a.members?.full_name || "Member";
-          const methodStr = a.method ? `${a.method.toUpperCase()} pass` : "Check-in";
-          const isCurrentlyIn = !a.check_out_at;
-
-          items.push({
-            id: `att-${a.id}`,
-            category: "check_in",
-            title: `${name} checked in`,
-            desc: `${methodStr} · ${isCurrentlyIn ? "Currently in gym" : "Checked out"}`,
-            memberName: name,
-            memberId: a.member_id,
-            timestamp: a.check_in_at,
-            metaBadge: isCurrentlyIn ? "In Gym" : undefined,
-            isLive: isCurrentlyIn,
-          });
-        });
-      }
 
       // Process Class Bookings
       if (bkRes.status === "fulfilled" && bkRes.value.data) {
@@ -279,8 +254,6 @@ export function MemberActivityFeed({
         });
       }
 
-      // Sort strictly descending by timestamp
-      items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       setActivities(items);
     } catch (err) {
       console.error("Failed to load member activities:", err);
@@ -302,11 +275,6 @@ export function MemberActivityFeed({
 
     const channel = supabase
       .channel("dashboard-member-activity")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "attendance_logs", filter: `org_id=eq.${orgId}` },
-        () => loadActivities()
-      )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "class_bookings", filter: `org_id=eq.${orgId}` },
@@ -486,7 +454,7 @@ export function MemberActivityFeed({
               <button
                 type="button"
                 className={`af-icon-btn ${loading ? "af-spin" : ""}`}
-                onClick={loadActivities}
+                onClick={() => { if (orgId) refreshAttendance(orgId); loadActivities(); }}
                 title="Refresh live activity"
               >
                 <RefreshCw size={14} />

@@ -19,6 +19,7 @@ import {
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import { useAttendance } from "@/app/dashboard/components/useAttendance";
 import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
 import { reportRows, utcDay, withDateBounds, withinRange } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
@@ -57,6 +58,7 @@ type MembershipRow = {
   } | null;
 };
 
+const EMPTY_ATTENDANCE: AttendanceRow[] = [];
 type AttendanceRow = {
   members: Pick<MemberRow, "id" | "full_name" | "phone" | "primary_goal" | "status"> | null;
   id: string;
@@ -176,14 +178,28 @@ function MemberReportsAndSettingsContent() {
   const { bounds } = useReportRange();
   const request = useRef<AbortController | null>(null);
   const settingsOrg = useRef<string | null>(null);
-  const [reportError, setReportError] = useState(false);
+  const [dataError, setReportError] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [dataLoading, setLoading] = useState(true);
   const [orgId, setOrgId] = useState<string | null>(null);
   const [orgName, setOrgName] = useState("Your Gym");
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [memberships, setMemberships] = useState<MembershipRow[]>([]);
-  const [recentAttendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const readAttendance = useCallback(async (oid: string, signal: AbortSignal) => {
+    // The risk list also needs the two weeks before the reporting endpoint.
+    const window = bounds && {
+      ...bounds,
+      start: utcDay(new Date(Math.min(Date.parse(bounds.start), Date.parse(bounds.until) - 14 * 86400000))),
+    };
+    const rows = await reportRows(() => withDateBounds(supabase.from("attendance_logs")
+      .select("id, member_id, check_in_at, check_out_at, method, members(id, full_name, phone, primary_goal, status)")
+      .eq("org_id", oid).order("check_in_at", { ascending: false }), "check_in_at", window).abortSignal(signal), signal);
+    return rows.data as unknown as AttendanceRow[];
+  }, [bounds]);
+  const visits = useAttendance(orgId, readAttendance);
+  const recentAttendance = visits?.data ?? EMPTY_ATTENDANCE;
+  const loading = dataLoading || (!!orgId && !visits);
+  const reportError = dataError || !!visits?.failed;
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [settings, setSettings] = useState<MemberSettings>(DEFAULT_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -256,14 +272,8 @@ function MemberReportsAndSettingsContent() {
 
       settingsOrg.current = oid;
 
-      // The risk list also needs the two weeks before the reporting endpoint.
-      const inactivityWindow = bounds && {
-        ...bounds,
-        start: utcDay(new Date(Math.min(Date.parse(bounds.start), Date.parse(bounds.until) - 14 * 86400000))),
-      };
-
-      // Fetch members, memberships, attendance, plans in parallel
-      const [mRes, msRes, aRes, pRes] = await Promise.all([
+      // Fetch members, memberships, plans in parallel
+      const [mRes, msRes, pRes] = await Promise.all([
         reportRows(() => withDateBounds(supabase
           .from("members")
           .select("id, full_name, phone, email, sex, primary_goal, created_at, status, outstanding_balance_paise, onboarding_completed_at")
@@ -275,11 +285,6 @@ function MemberReportsAndSettingsContent() {
           .select("id, member_id, plan_id, start_date, end_date, status, membership_plans(id, name, duration_days, price_paise)")
           .eq("org_id", oid)
           .order("end_date", { ascending: false }), "start_date", bounds, true), controller.signal),
-        reportRows(() => withDateBounds(supabase
-          .from("attendance_logs")
-          .select("id, member_id, check_in_at, check_out_at, method, members(id, full_name, phone, primary_goal, status)")
-          .eq("org_id", oid)
-          .order("check_in_at", { ascending: false }), "check_in_at", inactivityWindow), controller.signal),
         reportRows(() => supabase
           .from("membership_plans")
           .select("id, name, description, plan_type, duration_days, price_paise, is_active, created_at")
@@ -290,7 +295,6 @@ function MemberReportsAndSettingsContent() {
       if (controller.signal.aborted) return;
       if (mRes.data) setMembers(mRes.data as MemberRow[]);
       if (msRes.data) setMemberships(msRes.data as unknown as MembershipRow[]);
-      if (aRes.data) setAttendance(aRes.data as unknown as AttendanceRow[]);
       if (pRes.data) setPlans(pRes.data as PlanRow[]);
     } catch (err: any) {
       if (controller.signal.aborted) return;

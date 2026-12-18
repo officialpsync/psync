@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { attendanceDay, summarizeAttendance } from "@/lib/attendance";
+import { readVisits, useAttendance } from "./dashboard/components/useAttendance";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
@@ -17,7 +19,6 @@ type DashboardStats = {
   revenueThisMonth: number;
   revenueChange: number;
   hadRevenueLastMonth: boolean;
-  checkinsToday: number;
   expiringThisWeek: number;
 };
 
@@ -74,10 +75,17 @@ function Trend({ value }: { value: number }) {
   );
 }
 
+async function readToday(orgId: string, signal: AbortSignal) {
+  const { start, until } = attendanceDay();
+  return summarizeAttendance(await readVisits(orgId, start, until, signal));
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [authReady, setAuthReady] = useState(false);
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [orgId, setOrgId] = useState("");
+  const attendance = useAttendance(orgId, readToday);
   const [orgName, setOrgName] = useState("");
   const [greeting, setGreeting] = useState("Hi");
   const [checklist, setChecklist] = useState({ hasPlan: false, hasMember: false, hasBranch: false });
@@ -112,6 +120,7 @@ export default function DashboardPage() {
       const { data: roleData } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
       if (!roleData) return;
       const oid = roleData.org_id;
+      setOrgId(oid);
 
       const { data: orgData } = await supabase.from("organizations").select("name").eq("id", oid).single();
       if (orgData) setOrgName(orgData.name);
@@ -128,7 +137,6 @@ export default function DashboardPage() {
         { count: lastMonthActive },
         { data: revThis },
         { data: revLast },
-        { count: checkinsToday },
         { count: expiringThisWeek },
         { count: plansCount },
         { count: membersCount },
@@ -138,7 +146,6 @@ export default function DashboardPage() {
         supabase.from("memberships").select("*", { count: "exact", head: true }).eq("org_id", oid).eq("status", "active").lte("start_date", lastMonthEnd).gte("end_date", lastMonthStart),
         supabase.from("payments").select("total_paise").eq("org_id", oid).gte("paid_at", thisMonthStart),
         supabase.from("payments").select("total_paise").eq("org_id", oid).gte("paid_at", lastMonthStart).lte("paid_at", lastMonthEnd),
-        supabase.from("attendance_logs").select("*", { count: "exact", head: true }).eq("org_id", oid).gte("check_in_at", `${todayStr}T00:00:00`),
         supabase.from("memberships").select("*", { count: "exact", head: true }).eq("org_id", oid).eq("status", "active").lte("end_date", in7Days).gte("end_date", todayStr),
         supabase.from("membership_plans").select("*", { count: "exact", head: true }).eq("org_id", oid).eq("is_active", true),
         supabase.from("members").select("*", { count: "exact", head: true }).eq("org_id", oid),
@@ -157,7 +164,6 @@ export default function DashboardPage() {
         revenueThisMonth,
         revenueChange: revenueLastMonth > 0 ? Math.round(((revenueThisMonth - revenueLastMonth) / revenueLastMonth) * 100) : 0,
         hadRevenueLastMonth: revenueLastMonth > 0,
-        checkinsToday: checkinsToday || 0,
         expiringThisWeek: expiringThisWeek || 0,
       });
       setChecklist({ hasPlan: (plansCount || 0) > 0, hasMember: (membersCount || 0) > 0, hasBranch: (branchCount || 0) > 0 });
@@ -204,7 +210,7 @@ export default function DashboardPage() {
   const doneCount = checklistItems.filter((c) => c.done).length;
   const showSetup = stats !== null && doneCount < checklistItems.length;
 
-  const turnout = stats && stats.activeMembers > 0 ? Math.min(100, (stats.checkinsToday / stats.activeMembers) * 100) : 0;
+  const turnout = stats && stats.activeMembers > 0 ? Math.min(100, ((attendance?.data?.visitorsToday ?? 0) / stats.activeMembers) * 100) : 0;
 
   return (
     <div className="ps-page">
@@ -227,7 +233,7 @@ export default function DashboardPage() {
           <TurnoutRing pct={turnout} />
           <div className="ps-today-body">
             <div className="ps-stat-label">Today&apos;s check-ins</div>
-            <div className="ps-today-value">{stats ? stats.checkinsToday : <Skeleton w={56} h={40} r={10} />}</div>
+            <div className="ps-today-value">{attendance?.failed ? "Unavailable" : attendance?.data ? attendance.data.checkinsToday : <Skeleton w={56} h={40} r={10} />}</div>
             <div className="ps-today-sub">
               {!stats
                 ? "\u00a0"

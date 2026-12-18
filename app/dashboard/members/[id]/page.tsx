@@ -1,5 +1,8 @@
 "use client";
 
+import { isInGym, localDay as dayKey } from "@/lib/attendance";
+import { reportRows } from "@/lib/reportDateRange";
+import { useAttendance, recordVisit, refreshAttendance } from "../../components/useAttendance";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -645,7 +648,6 @@ function getBirthdayCountdown(dob: string | null | undefined): { days: number; i
     turningAge,
   };
 }
-function dayKey(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 function ago(iso: string) {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 30 ? `${days} days ago` : formatDate(iso);
@@ -765,8 +767,6 @@ function MemberProfile() {
   const [notFound, setNotFound] = useState(false);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceLog[]>([]);
-  const [heat, setHeat] = useState<HeatDay[]>([]);
   const [dietPlans, setDietPlans] = useState<DietPlan[]>([]);
   const [busy, setBusy] = useState(false);
   const [renewSheetOpen, setRenewSheetOpen] = useState(false);
@@ -876,17 +876,26 @@ function MemberProfile() {
     show("Photo removed");
   }
 
-  const loadAttendance = useCallback(async () => {
-    const since = new Date(); since.setDate(since.getDate() - 7 * 13);
-    const [{ data }, { data: h }] = await Promise.all([
-      supabase.from("attendance_logs").select("*").eq("member_id", id).order("check_in_at", { ascending: false }).limit(60),
-      supabase.from("attendance_logs").select("check_in_at").eq("member_id", id).gte("check_in_at", since.toISOString()),
+  const readAttendance = useCallback(async (orgId: string, signal: AbortSignal) => {
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    since.setDate(since.getDate() - 7 * 13);
+    const [recent, history] = await Promise.all([
+      supabase.from("attendance_logs").select("id, check_in_at, check_out_at, method")
+        .eq("org_id", orgId).eq("member_id", id).order("check_in_at", { ascending: false }).limit(60).abortSignal(signal),
+      reportRows(() => supabase.from("attendance_logs").select("check_in_at")
+        .eq("org_id", orgId).eq("member_id", id).gte("check_in_at", since.toISOString()).abortSignal(signal), signal),
     ]);
-    setAttendance((data as AttendanceLog[]) || []);
+    if (recent.error) throw recent.error;
     const counts = new Map<string, number>();
-    (h ?? []).forEach((r: { check_in_at: string }) => { const k = dayKey(new Date(r.check_in_at)); counts.set(k, (counts.get(k) ?? 0) + 1); });
-    setHeat([...counts.entries()].map(([date, count]) => ({ date, count })));
+    for (const row of history.data) {
+      const key = dayKey(new Date(row.check_in_at));
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return { attendance: recent.data as AttendanceLog[], heat: [...counts].map(([date, count]) => ({ date, count })) };
   }, [id]);
+  const visits = useAttendance(member?.org_id, readAttendance);
+  const { attendance, heat } = visits?.data ?? { attendance: [], heat: [] };
 
   const loadWorkouts = useCallback(async () => {
     const { data } = await supabase
@@ -923,7 +932,7 @@ function MemberProfile() {
         supabase.from("members").select("*, branches(name)").eq("id", id).single(),
         supabase.from("memberships").select("*, membership_plans(name, duration_days)").eq("member_id", id).order("start_date", { ascending: false }),
         supabase.from("payments").select("*").eq("member_id", id).order("paid_at", { ascending: false }).limit(50),
-        loadAttendance(), loadDietPlans(), loadWorkouts(), loadClasses(),
+        loadDietPlans(), loadWorkouts(), loadClasses(),
       ]);
       if (!m) { setNotFound(true); return; }
       setMember(m as Member);
@@ -932,7 +941,7 @@ function MemberProfile() {
       loadOnboardingStatus();
     }
     load();
-  }, [id, loadAttendance, loadWorkouts, loadClasses, loadDietPlans, loadOnboardingStatus]);
+  }, [id, loadWorkouts, loadClasses, loadDietPlans, loadOnboardingStatus]);
 
   // Live sync member profile updates (e.g. photo uploaded from mobile app)
   useEffect(() => {
@@ -973,8 +982,10 @@ function MemberProfile() {
   }, [menuOpen]);
 
   const stats = useMemo(() => {
-    const now = Date.now();
-    const last30 = heat.filter((d) => now - new Date(`${d.date}T00:00:00`).getTime() <= 30 * 86400000).length;
+    const now = new Date();
+    const start = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29));
+    const recentDays = heat.filter(d => d.date >= start && d.date <= dayKey(now));
+    const last30 = recentDays.reduce((sum, d) => sum + d.count, 0);
     // Weekly streak: consecutive weeks (ending this or last week) with at least one visit
     const weeks = new Set(heat.map((d) => { const x = new Date(`${d.date}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); }));
     let streak = 0;
@@ -983,7 +994,7 @@ function MemberProfile() {
     while (weeks.has(dayKey(w))) { streak++; w.setDate(w.getDate() - 7); }
     const done = attendance.filter((a) => a.check_out_at);
     const avg = done.length ? Math.round(done.reduce((s, a) => s + (new Date(a.check_out_at!).getTime() - new Date(a.check_in_at).getTime()) / 60000, 0) / done.length) : null;
-    return { last30, streak, avg, lastVisit: attendance[0]?.check_in_at ?? null };
+    return { last30, daysAttended: recentDays.length, streak, avg, lastVisit: attendance[0]?.check_in_at ?? null };
   }, [heat, attendance]);
 
   const daysSinceJoin = useMemo(() => {
@@ -992,14 +1003,14 @@ function MemberProfile() {
   }, [member?.created_at]);
 
   const isRegular = useMemo(() => {
-    const rawPct = Math.min(100, Math.round((stats.last30 / daysSinceJoin) * 100));
+    const rawPct = Math.min(100, Math.round((stats.daysAttended / daysSinceJoin) * 100));
     const targetExpected = member?.exercise_days_per_week
       ? Math.max(1, Math.round((daysSinceJoin / 7) * member.exercise_days_per_week))
       : Math.max(1, Math.round(daysSinceJoin * 0.7));
-    const targetPct = Math.min(100, Math.round((stats.last30 / targetExpected) * 100));
+    const targetPct = Math.min(100, Math.round((stats.daysAttended / targetExpected) * 100));
     const pct = Math.max(rawPct, targetPct);
     return pct >= 60;
-  }, [stats.last30, daysSinceJoin, member?.exercise_days_per_week]);
+  }, [stats.daysAttended, daysSinceJoin, member?.exercise_days_per_week]);
 
   const bday = useMemo(() => getBirthdayCountdown(member?.date_of_birth), [member?.date_of_birth]);
 
@@ -1032,23 +1043,15 @@ function MemberProfile() {
   }
 
   const first = member.full_name.split(" ")[0];
-  const openVisit = attendance.find((a) => !a.check_out_at && a.check_in_at.slice(0, 10) === new Date().toISOString().slice(0, 10));
+  const openVisit = attendance.find(a => isInGym(a));
 
   async function toggleCheckIn() {
-    if (!member) return;
+    if (!member || !visits?.data || busy) return;
     setBusy(true);
-    if (openVisit) {
-      await supabase.from("attendance_logs").update({ check_out_at: new Date().toISOString() }).eq("id", openVisit.id);
-      show(`${first} checked out`);
-    } else {
-      const { error } = await supabase.from("attendance_logs").insert({
-        org_id: member.org_id, member_id: member.id, method: "manual", check_in_at: new Date().toISOString(),
-      });
-      if (error) { show("Couldn't check in. Try again.", "error"); setBusy(false); return; }
-      show(`${first} checked in`);
-    }
-    await loadAttendance();
+    const saved = await recordVisit(member.org_id, member.id, openVisit?.id);
     setBusy(false);
+    if (saved) show(`${first} checked ${openVisit ? "out" : "in"}`);
+    else show(`Couldn't check ${openVisit ? "out" : "in"}. Review the log and try again.`, "error");
   }
 
   async function reloadMemberships() {
@@ -1536,7 +1539,7 @@ function MemberProfile() {
                 <span>Archive</span>
               </button>
             )}
-            <button type="button" className="mp-glass mp-glass--solid mp-hide-sm" onClick={toggleCheckIn} disabled={busy}>
+            <button type="button" className="mp-glass mp-glass--solid mp-hide-sm" onClick={toggleCheckIn} disabled={busy || !visits?.data || visits.failed}>
               {busy ? <Loader2 size={15} className="ps-spin" /> : openVisit ? <LogOut size={15} /> : <LogIn size={15} />}
               <span>{openVisit ? "Check out" : "Check in"}</span>
             </button>
@@ -1829,13 +1832,13 @@ function MemberProfile() {
             <Heatmap days={heat} />
           </section>
           <section className="mp-card mp-list">
-            {attendance.length === 0 ? (
+            {!visits ? <p>Loading visits…</p> : visits.failed ? <button type="button" className="ps-btn ps-btn--secondary" onClick={() => refreshAttendance(member.org_id)}>Retry attendance</button> : attendance.length === 0 ? (
               <div className="mp-empty mp-empty--flat"><span className="mp-empty-icon"><UserCheck size={20} /></span><strong>No visits yet</strong><p>Check-ins will appear once {first} starts coming in.</p></div>
             ) : attendance.map((a) => (
-              <div key={a.id} className="mp-row" data-live={!a.check_out_at}>
+              <div key={a.id} className="mp-row" data-live={isInGym(a)}>
                 <span className="mp-row-icon"><LogIn size={15} /></span>
                 <div className="mp-row-text"><strong>{formatDate(a.check_in_at, { weekday: true })}</strong><small>{formatTime(a.check_in_at)}{a.check_out_at ? ` → ${formatTime(a.check_out_at)}` : ""}{a.method ? ` · ${cap(a.method)}` : ""}</small></div>
-                {a.check_out_at ? <span className="mp-pill">{duration(a.check_in_at, a.check_out_at)}</span> : <span className="mp-live mp-live--soft"><i />In gym</span>}
+                {a.check_out_at ? <span className="mp-pill">{duration(a.check_in_at, a.check_out_at)}</span> : isInGym(a) ? <span className="mp-live mp-live--soft"><i />In gym</span> : <span className="mp-pill">No checkout</span>}
               </div>
             ))}
           </section>
@@ -1846,7 +1849,7 @@ function MemberProfile() {
       <div className="mp-bottombar">
         {wa && <a href={wa} target="_blank" rel="noreferrer" className="mp-bb-btn" aria-label="WhatsApp"><MessageCircle size={18} /></a>}
         <button type="button" className="ps-btn ps-btn--secondary" onClick={() => setRenewSheetOpen(true)}><RefreshCw size={15} /> {active ? "Renew" : "Add plan"}</button>
-        <button type="button" className="ps-btn ps-btn--primary" onClick={toggleCheckIn} disabled={busy}>
+        <button type="button" className="ps-btn ps-btn--primary" onClick={toggleCheckIn} disabled={busy || !visits?.data || visits.failed}>
           {openVisit ? <LogOut size={15} /> : <LogIn size={15} />} {openVisit ? "Check out" : "Check in"}
         </button>
       </div>

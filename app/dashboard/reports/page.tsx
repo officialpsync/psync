@@ -4,8 +4,9 @@
 // grid of report cards (drag, resize, hide; saved on this device). Numbers read compact (₹4.2K) and
 // show the full figure on click, same as the Overview.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useAttendance } from "@/app/dashboard/components/useAttendance";
 import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
 import { previousPeriod, reportRows, utcDay, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
@@ -111,6 +112,7 @@ const BANDS = [[5, 8, "5–8am"], [8, 11, "8–11am"], [11, 16, "11am–4pm"], [
 type Plan = { id: string; name: string; price_paise: number; duration_days: number | null };
 type MemberRow = { id: string; created_at: string; full_name: string; phone: string | null; primary_goal: string | null; sex: string | null; photo_url?: string | null };
 type PaymentRow = { total_paise: number; paid_at: string; method: string | null; member_id: string; memberships: { membership_plans: { id: string; name: string } | null } | null };
+const EMPTY_ATTENDANCE: AttendanceRow[] = [];
 type AttendanceRow = { check_in_at: string; member_id: string };
 type MembershipRow = { member_id: string; start_date: string | null; end_date: string; status: string; membership_plans: { id: string; name: string; price_paise: number; duration_days: number | null } | null };
 type ClassRow = { id: string; name: string; capacity: number };
@@ -299,13 +301,13 @@ function DetailTable<R>({ title, rows, cols, defaultSort, empty, file }: {
 export default function ReportsPage() {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [dataLoading, setLoading] = useState(true);
   const [filters, setFilters] = useState<Filters>({ groupBy: "auto", ...NO_EXTRA });
   const [tab, setTab] = useState<Tab>("overview");
   const { bounds } = useReportRange();
   const [compareEnabled, setCompare] = useState(true);
   const compare = !!bounds && compareEnabled;
-  const [reportError, setReportError] = useState(false);
+  const [dataError, setReportError] = useState(false);
   const [revMode, setRevMode] = useState<"cumulative" | "daily">("cumulative");
   const [growthHide, setGrowthHide] = useState<string[]>([]);
   const [donutIdx, setDonutIdx] = useState<number | null>(null);
@@ -315,7 +317,20 @@ export default function ReportsPage() {
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [memberships, setMemberships] = useState<MembershipRow[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const readAttendance = useCallback(async (oid: string, signal: AbortSignal) => {
+    const prior = previousPeriod(bounds);
+    const window = bounds && prior ? {
+      start: utcDay(new Date(Math.min(Date.parse(prior.start), Date.parse(bounds.until) - 60 * 86400000))),
+      until: bounds.until,
+    } : null;
+    const rows = await reportRows(() => withDateBounds(supabase.from("attendance_logs")
+      .select("check_in_at, member_id").eq("org_id", oid), "check_in_at", window).abortSignal(signal), signal);
+    return rows.data as AttendanceRow[];
+  }, [bounds]);
+  const visits = useAttendance(orgId, readAttendance);
+  const attendance = visits?.data ?? EMPTY_ATTENDANCE;
+  const loading = dataLoading || (!!orgId && !visits);
+  const reportError = dataError || !!visits?.failed;
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
 
@@ -373,11 +388,7 @@ export default function ReportsPage() {
       setReportError(false);
       const prior = previousPeriod(bounds);
       const comparison = bounds && prior ? { start: prior.start, until: bounds.until } : null;
-      const attendanceWindow = comparison && {
-        ...comparison,
-        start: utcDay(new Date(Math.min(Date.parse(comparison.start), Date.parse(comparison.until) - 60 * 86400000))),
-      };
-      const [p, m, ms, a, c, b] = await Promise.all([
+      const [p, m, ms, c, b] = await Promise.all([
         reportRows(() => withDateBounds(supabase.from("payments").select("total_paise, paid_at, method, member_id, memberships(membership_plans(id, name))").eq("org_id", oid).eq("status", "paid"), "paid_at", comparison), controller.signal),
         reportRows(() => {
           const query = supabase.from("members").select("id, created_at, full_name, phone, primary_goal, sex, photo_url").eq("org_id", oid);
@@ -387,7 +398,6 @@ export default function ReportsPage() {
           const query = supabase.from("memberships").select("member_id, start_date, end_date, status, membership_plans(id, name, price_paise, duration_days)").eq("org_id", oid);
           return comparison ? query.gte("end_date", comparison.start).or(`start_date.lt.${comparison.until},start_date.is.null`) : query;
         }, controller.signal),
-        reportRows(() => withDateBounds(supabase.from("attendance_logs").select("check_in_at, member_id").eq("org_id", oid), "check_in_at", attendanceWindow), controller.signal),
         reportRows(() => supabase.from("classes").select("id, name, capacity").eq("org_id", oid).eq("is_active", true), controller.signal),
         reportRows(() => withDateBounds(supabase.from("class_bookings").select("class_id, booked_for").eq("org_id", oid).eq("status", "booked"), "booked_for", bounds, true), controller.signal),
       ]);
@@ -395,7 +405,6 @@ export default function ReportsPage() {
       setPayments((p.data as unknown as PaymentRow[]) || []);
       setMembers((m.data as MemberRow[]) || []);
       setMemberships((ms.data as unknown as MembershipRow[]) || []);
-      setAttendance((a.data as AttendanceRow[]) || []);
       setClasses((c.data as ClassRow[]) || []);
       setBookings((b.data as BookingRow[]) || []);
     }

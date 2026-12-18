@@ -1,36 +1,50 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { createClient } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
+import { attendanceDay, isInGym, localDay, summarizeAttendance, type Visit } from "@/lib/attendance";
+import { reportRows } from "@/lib/reportDateRange";
+import { useRole } from "../components/useRole";
+import { readVisits, recordVisit, refreshAttendance, useAttendance } from "../components/useAttendance";
 import { Search, LogIn, LogOut, UserCheck } from "lucide-react";
 import { Avatar, cols, Skeleton, useToast } from "../components/ui";
 import { BiometricSyncPanel } from "../components/BiometricSyncPanel";
-
-type AttendanceLog = {
-  id: string; member_id: string; check_in_at: string; check_out_at: string | null; method: string | null;
-  members: { full_name: string; phone: string | null; photo_url?: string | null; biometric_pin?: string | null } | null;
-};
 
 type Member = {
   id: string; full_name: string; phone: string | null; photo_url?: string | null;
   biometric_pin?: string | null; member_code?: string | null;
 };
 
-const supabase = createClient();
+async function readDay(orgId: string, day: string, signal: AbortSignal): Promise<Visit[]> {
+  const { start, until } = attendanceDay(day);
+  return readVisits(orgId, start, until, signal);
+}
+
+async function readMembers(orgId: string, signal: AbortSignal) {
+  const columns = ["id", "full_name", "phone", "photo_url", "biometric_pin", "member_code"];
+  while (true) {
+    try {
+      const result = await reportRows(() => supabase.from("members")
+        .select(columns.join(",")).eq("org_id", orgId).order("full_name").abortSignal(signal), signal);
+      return result.data as unknown as Member[];
+    } catch (error) {
+      // Older installations may lack optional member fields.
+      const message = (error as { message?: string }).message ?? "";
+      const index = columns.findIndex((column, i) => i >= 3 && message.includes(column));
+      if (index < 0) throw error;
+      columns.splice(index, 1);
+    }
+  }
+}
 
 const LOG_ROW = cols("minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 120px", "minmax(0,1fr) auto");
 const PICK_ROW = cols("minmax(0,1fr) auto", "minmax(0,1fr) auto");
 
-function startOfLocalTodayIso(): string {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString();
-}
-
 function formatMethodLabel(method: string | null): string | null {
-  if (!method || method === "manual") return null;
+  if (!method) return null;
   if (method.startsWith("biometric_")) {
     const kind = method.slice("biometric_".length).replace(/_/g, " ");
-    return kind.charAt(0).toUpperCase() + kind.slice(1);
+    return "Biometric · " + kind;
   }
   return method.charAt(0).toUpperCase() + method.slice(1);
 }
@@ -51,7 +65,7 @@ function BindingBadge({ pin }: { pin?: string | null }) {
   return (
     <span
       className={`ps-badge${pin ? " ps-badge--green" : ""}`}
-      style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
+      style={{ fontSize: 11 }}
       title={pin ? `Bound to PIN ${pin}` : "Not bound to a biometric PIN yet"}
     >
       {pin ? `PIN ${pin}` : "No PIN"}
@@ -60,119 +74,64 @@ function BindingBadge({ pin }: { pin?: string | null }) {
 }
 
 export default function AttendancePage() {
-  const [orgId, setOrgId] = useState<string | null>(null);
-  const [logs, setLogs] = useState<AttendanceLog[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
+  const { org_id: orgId, loading: roleLoading } = useRole();
+  const [historyDay, setHistoryDay] = useState("");
+  const [directory, setDirectory] = useState<{ orgId: string; members: Member[] }>();
+  const members = directory?.orgId === orgId ? directory.members : [];
+  const [memberError, setMemberError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [memberSearch, setMemberSearch] = useState("");
-  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [todayStart, setTodayStart] = useState("");
   const { toast, show } = useToast();
 
-  const load = useCallback(async (oid: string, sinceIso: string) => {
-    const selectCols =
-      "id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url, biometric_pin)";
-    let res = await supabase
-      .from("attendance_logs")
-      .select(selectCols)
-      .eq("org_id", oid)
-      .gte("check_in_at", sinceIso)
-      .order("check_in_at", { ascending: false });
-    if (res.error && /biometric_pin/i.test(res.error.message)) {
-      // Schema without members.biometric_pin yet — fall back to the plain select.
-      res = await supabase
-        .from("attendance_logs")
-        .select("id, member_id, check_in_at, check_out_at, method, members(full_name, phone, photo_url)")
-        .eq("org_id", oid)
-        .gte("check_in_at", sinceIso)
-        .order("check_in_at", { ascending: false });
-    }
-    setLogs((res.data as unknown as AttendanceLog[]) || []);
-    setLoading(false);
-  }, []);
-
-  // Members carry the binding indicator (biometric_pin) — reload after any
-  // bind/unbind from the panel so the badges stay fresh.
-  const loadMembers = useCallback(async (oid: string) => {
-    const res = await supabase
-      .from("members")
-      .select("id, full_name, phone, photo_url, biometric_pin, member_code")
-      .eq("org_id", oid)
-      .order("full_name");
-    if (res.error && /biometric_pin/i.test(res.error.message)) {
-      const fb = await supabase
-        .from("members")
-        .select("id, full_name, phone, photo_url, member_code")
-        .eq("org_id", oid)
-        .order("full_name");
-      setMembers((fb.data as Member[]) || []);
-    } else {
-      setMembers((res.data as Member[]) || []);
-    }
-  }, []);
+  const read = useCallback(async (oid: string, signal: AbortSignal) => {
+    const today = localDay();
+    const day = historyDay || today;
+    const current = readDay(oid, today, signal);
+    const [todayLogs, logs] = await Promise.all([current, day === today ? current : readDay(oid, day, signal)]);
+    return { today, logs, todayLogs, insideIds: summarizeAttendance(todayLogs).inside };
+  }, [historyDay]);
+  const result = useAttendance(orgId, read);
+  const loading = roleLoading || (!!orgId && !result);
+  const failed = (!roleLoading && !orgId) || result?.failed;
+  const { today, logs, todayLogs } = result?.data ?? { today: "", logs: [], todayLogs: [] };
+  const insideIds = result?.data?.insideIds ?? new Set<string>();
 
   useEffect(() => {
-    async function init() {
-      const sinceIso = startOfLocalTodayIso();
-      setTodayStart(sinceIso);
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data: roleData } = await supabase.from("user_roles").select("org_id").eq("user_id", user.id).single();
-      if (!roleData) return;
-      setOrgId(roleData.org_id);
-      await loadMembers(roleData.org_id);
-      await load(roleData.org_id, sinceIso);
-    }
-    init();
-  }, [load, loadMembers]);
-
-  useEffect(() => {
-    if (!orgId || !todayStart) return;
-    const ch = supabase
-      .channel(`attendance-live-${orgId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "attendance_logs", filter: `org_id=eq.${orgId}` },
-        () => {
-          load(orgId, todayStart);
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [orgId, todayStart, load]);
-
-  const insideIds = useMemo(
-    () => new Set(logs.filter((l) => !l.check_out_at).map((l) => l.member_id)),
-    [logs]
-  );
-
-  async function checkIn(member: Member) {
-    if (!orgId || !todayStart) return;
-    setBusyId(member.id);
-    const { error } = await supabase.from("attendance_logs").insert({
-      org_id: orgId, member_id: member.id, method: "manual",
-      check_in_at: new Date().toISOString(),
+    if (!orgId) return;
+    const controller = new AbortController();
+    readMembers(orgId, controller.signal).then(rows => {
+      if (controller.signal.aborted) return;
+      setDirectory({ orgId, members: rows });
+      setMemberError(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMemberError(true);
     });
-    await load(orgId, todayStart);
-    setBusyId(null);
-    if (!error) {
-      setMemberSearch("");
-      show(`${member.full_name.split(" ")[0]} checked in`);
-    } else {
-      show("Couldn't check in. Try again.", "error");
-    }
+    return () => controller.abort();
+  }, [orgId, revision]);
+  const byId = useMemo(() => new Map(directory?.orgId === orgId ? directory.members.map(m => [m.id, m]) : []), [orgId, directory]);
+
+  function reload() {
+    refreshAttendance(orgId);
+    setRevision(n => n + 1);
   }
 
-  async function checkOut(log: AttendanceLog) {
-    if (!orgId || !todayStart) return;
-    setBusyId(log.id);
-    await supabase.from("attendance_logs").update({ check_out_at: new Date().toISOString() }).eq("id", log.id);
-    await load(orgId, todayStart);
+  async function saveVisit(memberId: string, name: string, openId?: string) {
+    if (!orgId || busyId) return;
+    setBusyId(openId || memberId);
+    const saved = await recordVisit(orgId, memberId, openId);
     setBusyId(null);
-    show(`${(log.members?.full_name || "Member").split(" ")[0]} checked out`);
+    if (!saved) {
+      show(`Couldn't check ${openId ? "out" : "in"}. Review the log and try again.`, "error");
+      return;
+    }
+    if (!openId) {
+      setMemberSearch("");
+      setSearch("");
+      setHistoryDay("");
+    }
+    show(`${name.split(" ")[0]} checked ${openId ? "out" : "in"}`);
   }
 
   const mq = memberSearch.trim().toLowerCase();
@@ -188,7 +147,12 @@ export default function AttendancePage() {
         .slice(0, 6)
     : [];
 
-  const filteredLogs = logs.filter((l) => (l.members?.full_name || "").toLowerCase().includes(search.trim().toLowerCase()));
+  const query = search.trim().toLowerCase();
+  const filteredLogs = logs.filter(log => {
+    const m = byId.get(log.member_id);
+    return !query || [m?.full_name, m?.phone, m?.member_code, m?.biometric_pin, log.method]
+      .some(value => value?.toLowerCase().includes(query));
+  });
   const insideCount = insideIds.size;
 
   return (
@@ -196,24 +160,18 @@ export default function AttendancePage() {
       <header className="ps-header">
         <div className="ps-header-text">
           <h1 className="ps-title">Attendance</h1>
-          <p className="ps-subtitle">
-            {loading ? "\u00a0" : `${logs.length} check-in${logs.length === 1 ? "" : "s"} today, ${insideCount} in the gym now`}
+          <p className="ps-subtitle" aria-live="polite">
+            {!result?.data ? "\u00a0" : `${todayLogs.length} check-in${todayLogs.length === 1 ? "" : "s"} today, ${insideCount} in the gym now`}
           </p>
         </div>
       </header>
 
-      <BiometricSyncPanel
-        orgId={orgId}
-        members={members}
-        compact
-        onToast={(msg, tone) => show(msg, tone === "error" ? "error" : undefined)}
-        onSynced={() => {
-          if (orgId && todayStart) {
-            load(orgId, todayStart);
-            loadMembers(orgId);
-          }
-        }}
-      />
+      {(failed || memberError) && (
+        <div role="alert">
+          {failed ? "Couldn’t refresh attendance." : "Couldn’t refresh member details."}{" "}
+          <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={reload}>Retry</button>
+        </div>
+      )}
 
       {/* Check-in */}
       <section className="ps-card">
@@ -221,7 +179,7 @@ export default function AttendancePage() {
           <div className="ps-card-head" style={{ marginBottom: 14 }}>
             <div>
               <h2 className="ps-card-title">Check someone in</h2>
-              <p className="ps-card-sub">Search by name, phone, or biometric PIN.</p>
+              <p className="ps-card-sub">Search by name, phone, member code, or biometric PIN.</p>
             </div>
           </div>
           <div className="ps-input-wrap">
@@ -240,7 +198,9 @@ export default function AttendancePage() {
 
         {mq.length > 0 && (
           <div style={{ borderTop: "1px solid var(--separator)" }}>
-            {matches.length === 0 ? (
+            {directory?.orgId !== orgId && !memberError ? (
+              <div className="ps-cell" style={{ padding: "16px 24px" }}>Loading members…</div>
+            ) : matches.length === 0 ? (
               <div className="ps-cell" style={{ padding: "16px 24px", color: "var(--text-tertiary)" }}>
                 No members match “{memberSearch.trim()}”.
               </div>
@@ -252,8 +212,8 @@ export default function AttendancePage() {
                     <div className="ps-person">
                       <Avatar name={m.full_name} src={m.photo_url} />
                       <div>
-                        <div className="ps-cell-title">
-                          {m.full_name}
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span className="ps-cell-title">{m.full_name}</span>
                           <BindingBadge pin={m.biometric_pin} />
                         </div>
                         <div className="ps-cell-sub">
@@ -268,8 +228,8 @@ export default function AttendancePage() {
                       <button
                         type="button"
                         className="ps-btn ps-btn--success ps-btn--sm"
-                        onClick={() => checkIn(m)}
-                        disabled={busyId === m.id}
+                        onClick={() => saveVisit(m.id, m.full_name)}
+                        disabled={!!busyId || !result?.data || failed}
                       >
                         <LogIn size={14} strokeWidth={2.4} /> {busyId === m.id ? "Checking in…" : "Check in"}
                       </button>
@@ -282,26 +242,34 @@ export default function AttendancePage() {
         )}
       </section>
 
-      {/* Today's log */}
-      <section className="ps-section">
-        <div className="ps-section-head" style={{ alignItems: "center" }}>
-          <h2 className="ps-section-title">Today</h2>
-          <div className="ps-input-wrap" style={{ width: 220, maxWidth: "50%" }}>
+      <section className="ps-section" style={{ marginBottom: 24 }}>
+        <div className="ps-section-head" style={{ alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <h2 className="ps-section-title">{historyDay ? "Check-ins" : "Today’s check-ins"}{result?.data && ` (${logs.length})`}</h2>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {historyDay && <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => setHistoryDay("")}>Today</button>}
+            <input className="ps-input" type="date" aria-label="Check-in date" max={today || undefined}
+              style={{ height: 36, width: 158 }} value={historyDay || today}
+              onChange={e => {
+                const value = e.target.value;
+                if (value <= today) setHistoryDay(value === today ? "" : value);
+              }} />
+          </div>
+          <div className="ps-input-wrap" style={{ width: 220, maxWidth: "100%" }}>
             <span className="ps-input-icon"><Search size={14} /></span>
             <input
               className="ps-input ps-input--icon"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter"
-              aria-label="Filter today's log"
+              placeholder="Filter check-ins"
+              aria-label="Filter check-ins"
               style={{ height: 36 }}
             />
           </div>
         </div>
 
-        <div className="ps-list">
-          <div className="ps-list-head" style={LOG_ROW}>
+        <div className="ps-list" style={{ maxHeight: "65vh", overflowY: "auto" }}>
+          <div className="ps-list-head" style={{ ...LOG_ROW, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>
             <span>Member</span><span>Checked in</span><span>Checked out</span><span>Duration</span><span />
           </div>
 
@@ -318,19 +286,20 @@ export default function AttendancePage() {
                 <Skeleton w={80} h={28} r={14} />
               </div>
             ))
-          ) : filteredLogs.length === 0 ? (
+          ) : !result?.data ? null : filteredLogs.length === 0 ? (
             <div className="ps-empty">
               <div className="ps-empty-icon"><UserCheck size={22} /></div>
-              <div className="ps-empty-title">{logs.length === 0 ? "No check-ins yet today" : "No matches"}</div>
+              <div className="ps-empty-title">{logs.length ? "No matches" : historyDay ? "No check-ins on this date" : "No check-ins yet today"}</div>
               <div className="ps-empty-text">
-                {logs.length === 0 ? "Search for a member above to check them in." : "Try a different name."}
+                {logs.length ? "Try a different search." : historyDay ? "Try another date." : "Search for a member above to check them in."}
               </div>
             </div>
           ) : (
             filteredLogs.map((log) => {
-              const isOpen = !log.check_out_at;
+              const isOpen = isInGym(log, today);
+              const member = byId.get(log.member_id);
               const dur = duration(log.check_in_at, log.check_out_at);
-              const name = log.members?.full_name || "Unknown member";
+              const name = member?.full_name || (directory?.orgId === orgId || memberError ? "Unknown member" : "Loading member…");
               const methodLabel = formatMethodLabel(log.method);
               return (
                 <div
@@ -339,30 +308,23 @@ export default function AttendancePage() {
                   style={{ ...LOG_ROW, "--inset": "68px", "--inset-sm": "64px" } as React.CSSProperties}
                 >
                   <div className="ps-person">
-                    <Avatar name={name} src={log.members?.photo_url} />
+                    <Avatar name={name} src={member?.photo_url} />
                     <div>
-                      <div className="ps-cell-title">
-                        {name}
-                        {methodLabel && (
-                          <span
-                            className="ps-badge"
-                            style={{ marginLeft: 8, fontSize: 11, verticalAlign: "middle" }}
-                          >
-                            {methodLabel}
-                          </span>
-                        )}
-                        <BindingBadge pin={log.members?.biometric_pin} />
+                      <div className="ps-cell-title">{name}</div>
+                      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 4 }}>
+                        {methodLabel && <span className="ps-badge" style={{ fontSize: 11 }}>{methodLabel}</span>}
+                        {member?.biometric_pin && <BindingBadge pin={member.biometric_pin} />}
                       </div>
                       <div className="ps-cell-sub ps-show-sm">
-                        {isOpen
-                          ? `In since ${formatTime(log.check_in_at)}`
-                          : `${formatTime(log.check_in_at)} to ${formatTime(log.check_out_at!)}`}
+                        {log.check_out_at
+                          ? `${formatTime(log.check_in_at)} to ${formatTime(log.check_out_at)}`
+                          : isOpen ? `In since ${formatTime(log.check_in_at)}` : `${formatTime(log.check_in_at)} · No checkout`}
                       </div>
                     </div>
                   </div>
                   <div className="ps-cell ps-hide-sm ps-num" style={{ color: "var(--text-primary)" }}>{formatTime(log.check_in_at)}</div>
                   <div className="ps-cell ps-hide-sm ps-num">
-                    {log.check_out_at ? formatTime(log.check_out_at) : (
+                    {log.check_out_at ? formatTime(log.check_out_at) : !isOpen ? "No checkout" : (
                       <span className="ps-badge ps-badge--green"><span className="ps-dot" />In gym</span>
                     )}
                   </div>
@@ -372,8 +334,8 @@ export default function AttendancePage() {
                       <button
                         type="button"
                         className="ps-btn ps-btn--secondary ps-btn--sm"
-                        onClick={() => checkOut(log)}
-                        disabled={busyId === log.id}
+                        onClick={() => saveVisit(log.member_id, name, log.id)}
+                        disabled={!!busyId || failed}
                       >
                         <LogOut size={13} strokeWidth={2.4} /> Check out
                       </button>
@@ -387,6 +349,14 @@ export default function AttendancePage() {
           )}
         </div>
       </section>
+
+      <BiometricSyncPanel
+        orgId={orgId || null}
+        members={members}
+        compact
+        onToast={(msg, tone) => show(msg, tone === "error" ? "error" : undefined)}
+        onSynced={reload}
+      />
 
       {toast}
     </div>

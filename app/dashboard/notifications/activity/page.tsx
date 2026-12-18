@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
 import { reportRows, withDateBounds } from "@/lib/reportDateRange";
+import { useCheckInActivity, refreshAttendance } from "@/app/dashboard/components/useAttendance";
 import { createClient } from "@/lib/supabase";
 import { useRole } from "../../components/useRole";
 import { Skeleton, useToast } from "../../components/ui";
@@ -52,7 +53,7 @@ export default function ActivityFeedPage() {
   const roleData = useRole();
   const { show } = useToast();
 
-  const [activities, setActivities] = useState<FeedItem[]>([]);
+  const [otherActivities, setActivities] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -60,11 +61,13 @@ export default function ActivityFeedPage() {
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const { bounds } = useReportRange();
+  const checkins = useCheckInActivity(roleData.org_id, bounds);
+  const activities = useMemo(() => [...otherActivities, ...(checkins?.data ?? [])]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)), [otherActivities, checkins]);
   const request = useRef<AbortController | null>(null);
 
   // Metrics
   const [metrics, setMetrics] = useState({
-    checkins: 0,
     totalPayments: 0,
     activeBookings: 0,
     totalMembers: 0,
@@ -75,18 +78,11 @@ export default function ActivityFeedPage() {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    if (isManual) setRefreshing(true);
+    if (isManual) { refreshAttendance(roleData.org_id); setRefreshing(true); }
     else setLoading(true);
 
     try {
-      const [attRes, bkRes, payRes, memsRes, mshipsRes, onbRes] = await Promise.allSettled([
-        // 1. Attendance logs
-        reportRows(() => withDateBounds(supabase
-          .from("attendance_logs")
-          .select("id, check_in_at, check_out_at, method, member_id, members(id, full_name, phone)")
-          .eq("org_id", roleData.org_id)
-          .order("check_in_at", { ascending: false }), "check_in_at", bounds), controller.signal),
-
+      const [bkRes, payRes, memsRes, mshipsRes, onbRes] = await Promise.allSettled([
         // 2. Class bookings
         reportRows(() => withDateBounds(supabase
           .from("class_bookings")
@@ -125,31 +121,6 @@ export default function ActivityFeedPage() {
 
       if (controller.signal.aborted) return;
       const items: FeedItem[] = [];
-      let checkinCount = 0;
-
-      // 1. Attendance
-      if (attRes.status === "fulfilled" && attRes.value.data) {
-        attRes.value.data.forEach((a: any) => {
-          const name = a.members?.full_name || "Member";
-          const methodStr = a.method ? `${a.method.toUpperCase()} Pass` : "Check-in";
-          const isCurrentlyIn = !a.check_out_at;
-
-          checkinCount++;
-
-          items.push({
-            id: `att-${a.id}`,
-            category: "check_in",
-            title: `${name} checked in`,
-            desc: `${methodStr} · ${isCurrentlyIn ? "Currently on gym floor" : "Session completed"}`,
-            memberName: name,
-            memberId: a.member_id,
-            timestamp: a.check_in_at,
-            metaBadge: isCurrentlyIn ? "In Gym" : "Checked Out",
-            isLive: isCurrentlyIn,
-          });
-        });
-      }
-
       // 2. Class bookings
       let activeBkCount = 0;
       if (bkRes.status === "fulfilled" && bkRes.value.data) {
@@ -250,19 +221,16 @@ export default function ActivityFeedPage() {
         });
       }
 
-      // Sort all items descending by timestamp
-      items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       setActivities(items);
 
       setMetrics({
-        checkins: checkinCount,
         totalPayments: payCount,
         activeBookings: activeBkCount,
         totalMembers: memTotal,
       });
 
       if (isManual) {
-        show({ title: "Activity feed updated live", type: "success" });
+        show("Activity feed refreshed");
       }
     } catch (err) {
       console.error("Error loading activities feed:", err);
@@ -367,7 +335,7 @@ export default function ActivityFeedPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : metrics.checkins}
+            {loading ? <Skeleton w={45} h={32} /> : checkins?.failed ? "Unavailable" : checkins?.data?.length ?? "…"}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Recorded via member check-in log
@@ -382,7 +350,7 @@ export default function ActivityFeedPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : metrics.totalPayments}
+            {loading ? <Skeleton w={45} h={32} /> : metrics.totalPayments}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Invoices and fee collections
@@ -397,7 +365,7 @@ export default function ActivityFeedPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : metrics.activeBookings}
+            {loading ? <Skeleton w={45} h={32} /> : metrics.activeBookings}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Class reservations made
@@ -412,7 +380,7 @@ export default function ActivityFeedPage() {
             </div>
           </div>
           <div style={{ fontSize: 28, fontWeight: 800, color: "var(--text-primary)" }}>
-            {loading ? <Skeleton style={{ width: 45, height: 32 }} /> : activities.length}
+            {loading ? <Skeleton w={45} h={32} /> : activities.length}
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Aggregated audit entries
@@ -478,9 +446,9 @@ export default function ActivityFeedPage() {
         {/* Feed List */}
         {loading ? (
           <div style={{ padding: 32 }}>
-            <Skeleton style={{ height: 50, width: "100%", marginBottom: 12 }} />
-            <Skeleton style={{ height: 50, width: "100%", marginBottom: 12 }} />
-            <Skeleton style={{ height: 50, width: "100%" }} />
+            <Skeleton w="100%" h={50} />
+            <Skeleton w="100%" h={50} />
+            <Skeleton w="100%" h={50} />
           </div>
         ) : filteredActivities.length === 0 ? (
           <div style={{ padding: "64px 20px", textAlign: "center" }}>
