@@ -9,7 +9,7 @@ export function gatewayBase(): string {
 }
 
 export function gatewayToken(): string {
-  return process.env.GATEWAY_API_TOKEN || "";
+  return process.env.GATEWAY_API_TOKEN || process.env.MGMT_API_TOKEN || "";
 }
 
 export function isGatewayConfigured(): boolean {

@@ -244,6 +244,9 @@ export function BiometricSyncPanel({
         notify(`Matched ${json.mapped ?? 0} member(s) by PIN and synced ${json.reconciled ?? 0} punch(es).`);
         await Promise.all([loadDevices(), loadDeviceUsers(selectedDevice.id)]);
         onSynced?.();
+        if (Number(json.reconciled || 0) > 0) {
+          setTimeout(() => onSynced?.(), 2500);
+        }
       } else if (action === "sync") {
         notify("Queued device user & info sync. Users will refresh after the device polls.");
         setTimeout(() => loadDeviceUsers(selectedDevice.id), 5000);
@@ -311,6 +314,9 @@ export function BiometricSyncPanel({
       );
       await Promise.all([loadDevices(), loadDeviceUsers(selectedDevice.id)]);
       onSynced?.();
+      if (rec > 0) {
+        setTimeout(() => onSynced?.(), 2500);
+      }
     } finally {
       setBusyAction(null);
     }
