@@ -1,6 +1,8 @@
+import { processGatewayPunch } from "@/lib/processGatewayPunch";
 // POST /api/gateway/attendance
 // Receives one attendance punch from psync-gateway, resolves member by member_id
 // or device PIN if needed, and atomically resolves check-in vs check-out in attendance_logs.
+import { gatewayPunchParams } from "@/lib/gatewayLogic";
 import {
   findMemberByPin,
   isUuid,
@@ -31,8 +33,6 @@ export async function POST(req: Request) {
   }
 
   const branchId = isUuid(body.branch_id) ? body.branch_id : null;
-  const deviceId = isUuid(body.device_id) ? body.device_id : null;
-  const deviceSerial = typeof body.device_serial === "string" ? body.device_serial : null;
   const deviceUserId = normalizePin(body.device_user_id) || null;
 
   let memberId = isUuid(body.member_id) ? body.member_id : null;
@@ -45,26 +45,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "member_id or resolvable device_user_id required" }, { status: 422 });
   }
 
-  const { data, error } = await admin.rpc("process_gateway_attendance", {
-    p_source_event_id: sourceEventId,
-    p_org_id: gymId,
-    p_branch_id: branchId,
-    p_device_id: deviceId,
-    p_device_serial: deviceSerial,
-    p_member_id: memberId,
-    p_device_user_id: deviceUserId,
-    p_punched_at: new Date(punchedAtRaw).toISOString(),
-    p_verify_method: typeof body.verify_method === "string" ? body.verify_method : null,
-    p_punch_state: typeof body.punch_state === "string" ? body.punch_state : null,
-    p_punch_mode: typeof body.punch_mode === "string" ? body.punch_mode : "toggle",
-    p_debounce_seconds:
-      typeof body.debounce_seconds === "number" && body.debounce_seconds >= 0
-        ? Math.floor(body.debounce_seconds)
-        : 120,
-    p_timezone: typeof body.device_timezone === "string" && body.device_timezone
-      ? body.device_timezone
-      : "Asia/Kolkata",
-  });
+  const { data, error } = await processGatewayPunch(admin,
+    gatewayPunchParams(body, gymId, memberId, sourceEventId, punchedAtRaw));
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 });

@@ -8,6 +8,7 @@ import { useRole } from "../components/useRole";
 import { readVisits, recordVisit, refreshAttendance, useAttendance } from "../components/useAttendance";
 import { Search, LogIn, LogOut, UserCheck } from "lucide-react";
 import { Avatar, cols, Skeleton, useToast } from "../components/ui";
+import { PendingScans } from "./PendingScans";
 import { BiometricSyncPanel } from "../components/BiometricSyncPanel";
 
 type Member = {
@@ -74,7 +75,7 @@ function BindingBadge({ pin }: { pin?: string | null }) {
 }
 
 export default function AttendancePage() {
-  const { org_id: orgId, loading: roleLoading } = useRole();
+  const { org_id: orgId, loading: roleLoading, permissions } = useRole();
   const [historyDay, setHistoryDay] = useState("");
   const [directory, setDirectory] = useState<{ orgId: string; members: Member[] }>();
   const members = directory?.orgId === orgId ? directory.members : [];
@@ -267,6 +268,11 @@ export default function AttendancePage() {
             />
           </div>
         </div>
+
+        {orgId && permissions.attendance && (historyDay || today) && (
+          <PendingScans key={`${orgId}-${historyDay || today}`} day={historyDay || today}
+            orgId={orgId} members={byId} revision={revision} />
+        )}
 
         <div className="ps-list" style={{ maxHeight: "65vh", overflowY: "auto" }}>
           <div className="ps-list-head" style={{ ...LOG_ROW, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>

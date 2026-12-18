@@ -243,7 +243,7 @@ export function BiometricSyncPanel({
         return;
       }
       if (action === "auto-map") {
-        notify(`Matched ${json.mapped ?? 0} member(s) by PIN and synced ${json.reconciled ?? 0} punch(es).`);
+        notify(`Matched ${json.mapped ?? 0} member(s) by PIN. ${json.reconciled ?? 0} punch(es) queued for sync.`);
         await Promise.all([loadDevices(), loadDeviceUsers(selectedDevice.id)]);
         onSynced?.();
         if (Number(json.reconciled || 0) > 0) {
@@ -309,9 +309,11 @@ export function BiometricSyncPanel({
         return;
       }
       const rec = Number(json.reconciled || 0);
-      notify(
+      if (json.warnings?.length || !json.synced_devices) {
+        notify("PIN saved, but the device link failed. Retry binding to sync attendance.", "error");
+      } else notify(
         rec > 0
-          ? `PIN ${pin} bound to ${json.member?.full_name || "member"} (${rec} past punch${rec === 1 ? "" : "es"} synced).`
+          ? `PIN ${pin} bound to ${json.member?.full_name || "member"} (${rec} past punch${rec === 1 ? "" : "es"} queued for sync).`
           : `PIN ${pin} bound to ${json.member?.full_name || "member"}.`
       );
       await Promise.all([loadDevices(), loadDeviceUsers(selectedDevice.id)]);

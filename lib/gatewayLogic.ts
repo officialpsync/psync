@@ -81,3 +81,64 @@ export function resolveAttendanceAction(opts: {
 
   return "check_in";
 }
+
+// A retry from the dashboard must use the original source ID, timestamps and
+// device rules so a later delivery from the gateway remains idempotent.
+export function gatewayPunchParams(
+  body: Record<string, unknown>, gymId: string, memberId: string, sourceEventId: string, punchedAtRaw: string,
+) {
+  const branchId = isUuid(body.branch_id) ? body.branch_id : null;
+  const deviceId = isUuid(body.device_id) ? body.device_id : null;
+  const deviceSerial = typeof body.device_serial === "string" ? body.device_serial : null;
+  const deviceUserId = normalizePin(body.device_user_id) || null;
+  return {
+    p_source_event_id: sourceEventId,
+    p_org_id: gymId,
+    p_branch_id: branchId,
+    p_device_id: deviceId,
+    p_device_serial: deviceSerial,
+    p_member_id: memberId,
+    p_device_user_id: deviceUserId,
+    p_punched_at: new Date(punchedAtRaw).toISOString(),
+    p_verify_method: typeof body.verify_method === "string" ? body.verify_method : null,
+    p_punch_state: typeof body.punch_state === "string" ? body.punch_state : null,
+    p_punch_mode: typeof body.punch_mode === "string" ? body.punch_mode : "toggle",
+    p_debounce_seconds:
+      typeof body.debounce_seconds === "number" && body.debounce_seconds >= 0
+        ? Math.floor(body.debounce_seconds)
+        : 120,
+    p_timezone: typeof body.device_timezone === "string" && body.device_timezone
+      ? body.device_timezone
+      : "Asia/Kolkata",
+  };
+}
+
+export type GatewayDevice = {
+  id: string; gym_id: string; timezone: string; punch_mode: string; debounce_seconds: number;
+};
+
+export type GatewayPunch = {
+  source_event_id: string; gym_id: string; device_id: string; member_id: string;
+  device_user_id: string; punched_at: string; match_status: string; delivery_status: string;
+  punch_state: string | null; verify_method: string | null;
+};
+
+export function matchedPunches(
+  orgId: string, devices: GatewayDevice[], punches: GatewayPunch[], start: number, until: number,
+) {
+  const owned = new Map(devices.filter(d => d.gym_id === orgId).map(d => [d.id, d]));
+  const unique = new Map<string, ReturnType<typeof gatewayPunchParams>>();
+  for (const punch of punches) {
+    const device = owned.get(punch.device_id);
+    const time = Date.parse(punch.punched_at);
+    const source = punch.source_event_id?.trim();
+    if (!device || punch.gym_id !== orgId || punch.match_status !== "matched" ||
+        !isUuid(punch.member_id) || !source || !normalizePin(punch.device_user_id) ||
+        !(time >= start && time < until) || !["pending", "failed"].includes(punch.delivery_status)) continue;
+    unique.set(source, gatewayPunchParams({
+      ...punch, device_timezone: device.timezone, punch_mode: device.punch_mode,
+      debounce_seconds: device.debounce_seconds,
+    }, orgId, punch.member_id, source, punch.punched_at));
+  }
+  return [...unique.values()].sort((a, b) => a.p_punched_at.localeCompare(b.p_punched_at));
+}
