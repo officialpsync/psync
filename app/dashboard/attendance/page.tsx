@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase";
 import { Search, LogIn, LogOut, UserCheck } from "lucide-react";
 import { Avatar, cols, Skeleton, useToast } from "../components/ui";
+import { BiometricSyncPanel } from "../components/BiometricSyncPanel";
 
 type AttendanceLog = {
   id: string; member_id: string; check_in_at: string; check_out_at: string | null; method: string | null;
@@ -170,6 +171,16 @@ export default function AttendancePage() {
           </p>
         </div>
       </header>
+
+      <BiometricSyncPanel
+        orgId={orgId}
+        members={members}
+        compact
+        onToast={(msg, tone) => show(msg, tone === "error" ? "error" : undefined)}
+        onSynced={() => {
+          if (orgId && todayStart) load(orgId, todayStart);
+        }}
+      />
 
       {/* Check-in */}
       <section className="ps-card">

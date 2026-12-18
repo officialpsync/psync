@@ -6,12 +6,13 @@ import { uploadToCloudflareR2 } from "@/lib/r2-client";
 import {
   Plus, Trash2, MapPin, Building2, Users, ShieldCheck, ShieldOff,
   MoreHorizontal, ImagePlus, X, Loader2, Settings as SettingsIcon, Palette, Store, Pencil, Phone, Check,
-  AlertTriangle, ChevronRight, Receipt, Mail, Copy, Sparkles,
+  AlertTriangle, ChevronRight, Receipt, Mail, Copy, Sparkles, Fingerprint,
 } from "lucide-react";
 import Link from "next/link";
 import { DesignStyles } from "../components/DesignSystem";
 import { cols, Segmented, Skeleton, useToast } from "../components/ui";
 import { Sheet } from "../components/Sheet";
+import { BiometricSyncPanel, type BiometricGymMember } from "../components/BiometricSyncPanel";
 import {
   type Brand, DEFAULT_BRAND, FONT_OPTIONS, applyBrand, resolveBrand,
   readCachedBrand, cacheBrand, fgFor, isValidHex, emitBrandSaved, emitOrgUpdated, createBrandFromLogo,
@@ -32,7 +33,7 @@ type StaffMember = {
   role: string | null; specialization: string | null; branch_id: string | null;
   can_view_financials: boolean | null; is_active: boolean | null; joined_at: string | null;
 };
-type Tab = "gym" | "brand" | "branches" | "staff";
+type Tab = "gym" | "brand" | "branches" | "staff" | "biometric";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -92,6 +93,7 @@ export default function SettingsPage() {
     specialization: "", branch_id: "", can_view_financials: false,
   });
   const [orgId, setOrgId] = useState<string | null>(null);
+  const [bioMembers, setBioMembers] = useState<BiometricGymMember[]>([]);
 
   // Branding state
   const [brand,        setBrand]        = useState<Brand>(DEFAULT_BRAND);
@@ -362,7 +364,23 @@ export default function SettingsPage() {
     { key: "brand", label: "Branding", sub: "Colour, corners, font", icon: Palette, badge: brandDirty ? "Unsaved" : undefined },
     { key: "branches", label: "Branches", sub: `${branches.length} location${branches.length === 1 ? "" : "s"}`, icon: Building2 },
     { key: "staff", label: "Team access", sub: `${activeStaff} active`, icon: Users },
+    { key: "biometric", label: "Biometric devices", sub: "Sync terminal & bind PINs", icon: Fingerprint },
   ];
+
+  useEffect(() => {
+    if (tab !== "biometric" || !orgId) return;
+    let alive = true;
+    supabase
+      .from("members")
+      .select("id, full_name, phone, biometric_pin, member_code")
+      .eq("org_id", orgId)
+      .not("status", "in", '("archived","deleted")')
+      .order("full_name")
+      .then(({ data }) => {
+        if (alive && data) setBioMembers(data as BiometricGymMember[]);
+      });
+    return () => { alive = false; };
+  }, [tab, orgId]);
   function openBranch(b: Branch | null) {
     setEditBranch(b);
     setBranchForm(b ? { name: b.name, address: b.address ?? "", phone: b.phone ?? "" } : { name: "", address: "", phone: "" });
@@ -600,6 +618,15 @@ export default function SettingsPage() {
                 </section>
               )}
             </>
+          )}
+
+          {/* ── BIOMETRIC DEVICES ── */}
+          {tab === "biometric" && (
+            <BiometricSyncPanel
+              orgId={orgId}
+              members={bioMembers}
+              onToast={(msg, tone) => show(msg, tone === "error" ? "error" : undefined)}
+            />
           )}
         </div>
       </div>

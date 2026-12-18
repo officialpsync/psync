@@ -191,6 +191,18 @@ export default function EditMemberPage() {
       return;
     }
 
+    if (biometric_pin.trim() && biometric_pin.trim() !== initialBiometricPin) {
+      try {
+        await fetch("/api/biometric/bind-pin", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ member_id: id, biometric_pin: biometric_pin.trim() }),
+        });
+      } catch {
+        /* best-effort gateway sync */
+      }
+    }
+
     router.push(`/dashboard/members/${id}`);
   }
 

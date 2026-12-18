@@ -4,64 +4,7 @@
 import { type NextRequest } from "next/server";
 import { getStaffContext } from "@/lib/server/auth";
 import { fail, sameOrigin } from "@/lib/server/http";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function gatewayBase(): string {
-  return (process.env.GATEWAY_API_URL || "").replace(/\/$/, "");
-}
-
-function gatewayToken(): string {
-  return process.env.GATEWAY_API_TOKEN || "";
-}
-
-async function callGateway(path: string, init: RequestInit = {}) {
-  const base = gatewayBase();
-  const token = gatewayToken();
-  if (!base || !token) {
-    return {
-      ok: false as const,
-      status: 503,
-      body: { error: "Biometric gateway is not configured (GATEWAY_API_URL / GATEWAY_API_TOKEN)." },
-    };
-  }
-  try {
-    const res = await fetch(`${base}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(init.headers || {}),
-      },
-      cache: "no-store",
-    });
-    const text = await res.text();
-    let json: unknown = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = { raw: text };
-    }
-    return { ok: res.ok, status: res.status, body: json };
-  } catch (err) {
-    return {
-      ok: false as const,
-      status: 502,
-      body: { error: err instanceof Error ? err.message : "Gateway unreachable" },
-    };
-  }
-}
-
-async function verifyDeviceOwnership(deviceId: string, orgId: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const res = await callGateway(`/api/v1/devices/${deviceId}`);
-  if (!res.ok) {
-    return { ok: false, status: res.status, error: "Device lookup failed." };
-  }
-  const dev = (res.body as { device?: { gym_id?: string | null } })?.device;
-  if (!dev || dev.gym_id !== orgId) {
-    return { ok: false, status: 403, error: "Device does not belong to your organization." };
-  }
-  return { ok: true };
-}
+import { callGateway, UUID_RE, verifyDeviceOwnership } from "@/lib/server/biometricGateway";
 
 async function handle(req: NextRequest, pathSegments: string[]) {
   if (!sameOrigin(req)) return fail(403, "Cross-origin requests are forbidden.");
@@ -69,6 +12,10 @@ async function handle(req: NextRequest, pathSegments: string[]) {
   const auth = await getStaffContext(req.headers.get("authorization"));
   if (!auth.ok) return fail(auth.status, auth.error);
   const { ctx } = auth;
+
+  if (!ctx.permissions.attendance && !ctx.permissions.members && !ctx.permissions.settings) {
+    return fail(403, "You do not have permission to access biometric devices.");
+  }
 
   const rel = pathSegments.join("/");
   const url = new URL(req.url);
@@ -82,6 +29,7 @@ async function handle(req: NextRequest, pathSegments: string[]) {
   }
 
   if (rel === "devices/discovered" && req.method === "GET") {
+    if (!ctx.permissions.settings) return fail(403, "Settings permission required.");
     const q = new URLSearchParams(url.searchParams);
     q.delete("gym_id");
     const r = await callGateway(`/api/v1/devices/discovered?${q.toString()}`);
@@ -89,6 +37,7 @@ async function handle(req: NextRequest, pathSegments: string[]) {
   }
 
   if (rel === "devices/claim" && req.method === "POST") {
+    if (!ctx.permissions.settings) return fail(403, "Settings permission required to claim devices.");
     let body: Record<string, unknown>;
     try {
       body = (await req.json()) as Record<string, unknown>;
@@ -129,6 +78,8 @@ async function handle(req: NextRequest, pathSegments: string[]) {
       "members",
       "auto-map",
       "sync",
+      "pull-attendance",
+      "operation-logs",
       "commands",
       "config",
       "health",
@@ -136,8 +87,13 @@ async function handle(req: NextRequest, pathSegments: string[]) {
       "heartbeats",
     ]);
     const isDeleteMember = sub.startsWith("members/") && req.method === "DELETE";
-    if (!allowedSubs.has(sub) && !isDeleteMember) {
+    const isPatchDeviceUser = /^users\/[^/]+$/.test(sub) && req.method === "PATCH";
+    if (!allowedSubs.has(sub) && !isDeleteMember && !isPatchDeviceUser) {
       return fail(404, "Endpoint not found.");
+    }
+
+    if (sub === "config" && req.method === "PATCH" && !ctx.permissions.settings && !ctx.permissions.attendance) {
+      return fail(403, "Permission denied.");
     }
 
     const own = await verifyDeviceOwnership(deviceId, ctx.orgId);
