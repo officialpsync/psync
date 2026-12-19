@@ -32,11 +32,21 @@ export function shiftTime(value: unknown) {
   return hour <= 23 ? String(hour).padStart(2, "0") + ":" + match[2] : null;
 }
 
+// Older entries with only an explicit exit have the scan, but no visible times.
+export function withPendingExit(row: Shift, scans: StaffScan[]): Shift {
+  if (row.status !== "not_clocked_in" || row.clockIn || row.clockOut) return row;
+  const exit = scans.filter(scan => scan.action === "out").sort((a, b) => b.at - a.at)[0];
+  return exit ? { ...row, clockOut: exit.time, biometric: true } : row;
+}
+
 export function manualShift(previous: Shift, action: string, input: unknown): Shift | null {
   const time = shiftTime(input);
   const next = { ...previous, version: previous.version + 1 };
   if (action === "absent") return { ...next, clockIn: null, clockOut: null, status: "absent" };
   if (!time) return null;
+  if (action === "in" && !previous.clockIn && previous.clockOut) {
+    return time < previous.clockOut ? { ...next, clockIn: time, status: "present" } : null;
+  }
   if (action === "in" && previous.status !== "on_duty" && (!previous.clockOut || time >= previous.clockOut)) {
     return { ...next, clockIn: previous.clockIn ?? time, clockOut: null, status: "on_duty" };
   }
@@ -44,6 +54,13 @@ export function manualShift(previous: Shift, action: string, input: unknown): Sh
     return { ...next, clockOut: time, status: "present" };
   }
   return null;
+}
+
+export function manualTimes(row: Shift, action: string, input: unknown, clockOut?: unknown) {
+  const updated = manualShift(row, action, input);
+  if (clockOut == null) return updated;
+  if (action !== "in" || row.clockIn || row.clockOut || !updated) return null;
+  return manualShift(updated, "out", clockOut);
 }
 
 // One roster row per local day. Rebuild after delayed/offline batches so

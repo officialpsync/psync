@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { emptyShift, shiftTime, type Shift } from "@/lib/staffAttendance";
 import { useStaffAttendance } from "../../components/useStaffAttendance";
+import { ManualAttendance } from "../../components/ManualAttendance";
 import { StaffPins } from "./StaffPins";
 import Link from "next/link";
 import {
@@ -49,10 +50,7 @@ export default function StaffAttendancePage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [roleFilter, setRoleFilter] = useState<string>("all");
 
-  // Clock in/out dialog state
-  const [clockModalStaff, setClockModalStaff] = useState<StaffMember | null>(null);
-  const [clockTime, setClockTime] = useState("");
-  const [clockType, setClockType] = useState<"in" | "out">("in");
+  const [entry, setEntry] = useState<(Shift & { staffName: string }) | null>(null);
 
   useEffect(() => {
     if (!org) return;
@@ -84,23 +82,32 @@ export default function StaffAttendancePage() {
   const unsynced = legacy.filter(old => old.date === selectedDate && attendanceRecords.some(r =>
     r.staffId === old.staffId && !r.version));
 
-  function handleClockAction(staff: StaffMember, type: "in" | "out") {
-    setClockTime(new Date().toTimeString().slice(0, 5));
-    setClockModalStaff(staff);
-    setClockType(type);
-  }
-
-  async function save(staffId: string, action: string, time?: string | null, clockOut?: string | null) {
+  async function save(staffId: string, action: string, time?: string | null, clockOut?: string | null, expectedVersion?: number) {
     const row = attendanceRecords.find(r => r.staffId === staffId);
-    if (!row || !shifts.rows || shifts.error) throw new Error("Staff record has changed. Refresh and retry.");
+    if (!row || !shifts.rows || shifts.error || (expectedVersion !== undefined && expectedVersion !== row.version)) {
+      throw new Error("Staff record has changed. Refresh and retry.");
+    }
     const res = await fetch("/api/staff/attendance", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ date: selectedDate, staffId, action, time, version: row.version, clockOut }),
+      body: JSON.stringify({ date: selectedDate, staffId, action, time, version: row.version, clockOut,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     });
     if (!res.ok) throw new Error((await res.json()).error || "Couldn’t save attendance.");
   }
 
-  async function update(action: "in" | "out" | "absent" | "import", staffId?: string) {
+  async function saveTimes(time: string, end?: string) {
+    if (!entry || entry.date !== selectedDate) throw new Error("Review the attendance date.");
+    setSaving(true);
+    try {
+      await save(entry.staffId, entry.status === "on_duty" ? "out" : "in", time, end, entry.version);
+      show("Staff attendance saved");
+    } finally {
+      setSaving(false);
+      shifts.refresh();
+    }
+  }
+
+  async function update(action: "absent" | "import", staffId?: string) {
     if (saving || !shifts.rows || shifts.error) return;
     setSaving(true);
     try {
@@ -111,8 +118,7 @@ export default function StaffAttendancePage() {
             await save(old.staffId, "in", old.clockIn, old.clockOut);
           } else throw new Error("A saved shift has an invalid time. Enter it manually.");
         }
-      } else if (staffId) await save(staffId, action, clockTime);
-      setClockModalStaff(null);
+      } else if (staffId) await save(staffId, action);
       show("Staff attendance saved");
     } catch (err) {
       show(err instanceof Error ? err.message : "Couldn’t save attendance.", "error");
@@ -174,15 +180,7 @@ export default function StaffAttendancePage() {
       {/* Header */}
       <header className="sa-head">
         <div>
-          <div className="sa-breadcrumb">
-            <Link href="/dashboard">Dashboard</Link>
-            <ChevronRight size={13} />
-            <Link href="/dashboard/staff">Staff</Link>
-            <ChevronRight size={13} />
-            <span>Attendance</span>
-          </div>
           <h1>Staff Attendance</h1>
-          <p>Track clock-ins, clock-outs and absences across your gym’s devices.</p>
         </div>
 
         <div className="sa-head-actions">
@@ -192,7 +190,8 @@ export default function StaffAttendancePage() {
               type="date"
               value={selectedDate}
               disabled={saving}
-              onChange={e => { setDay(e.target.value === shifts.today ? "" : e.target.value); setClockModalStaff(null); }}
+              aria-label="Attendance date"
+              onChange={e => { setDay(e.target.value === shifts.today ? "" : e.target.value); setEntry(null); }}
               max={shifts.today || undefined}
             />
           </label>
@@ -388,20 +387,20 @@ export default function StaffAttendancePage() {
                       type="button"
                       className="ps-btn ps-btn--sm ps-btn--secondary"
                       disabled={saving || shifts.error}
-                      onClick={() => handleClockAction(staffObj, "out")}
+                      onClick={() => setEntry(r)}
                     >
                       <LogOut size={13} />
-                      <span>Clock Out</span>
+                      <span>Check out</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       className="ps-btn ps-btn--sm ps-btn--primary"
                       disabled={!staffObj.is_active || saving || shifts.error}
-                      onClick={() => handleClockAction(staffObj, "in")}
+                      onClick={() => setEntry(r)}
                     >
                       <LogIn size={13} />
-                      <span>Clock In</span>
+                      <span>{r.status === "present" ? "Reopen" : "Check in"}</span>
                     </button>
                   )}
 
@@ -411,7 +410,7 @@ export default function StaffAttendancePage() {
                       className="sa-link-btn"
                       disabled={saving || shifts.error}
                       onClick={() => {
-                        if (!r.clockIn || window.confirm(`Replace ${r.staffName}’s recorded shift with an absence?`)) update("absent", r.staffId);
+                        if ((!r.clockIn && !r.clockOut) || window.confirm(`Replace ${r.staffName}’s recorded shift with an absence?`)) update("absent", r.staffId);
                       }}
                       title="Mark as absent"
                     >
@@ -425,51 +424,13 @@ export default function StaffAttendancePage() {
         )}
       </div>
 
-      {/* Clock in/out Modal */}
-      {clockModalStaff && (
-        <div className="sa-modal-backdrop" onClick={() => setClockModalStaff(null)}>
-          <div className="sa-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="sa-modal-title">
-              {clockType === "in" ? "Clock In Staff" : "Clock Out Staff"}
-            </div>
-            <p className="sa-modal-sub">
-              Recording {clockType === "in" ? "arrival / duty start" : "departure / duty end"} for{" "}
-              <strong>{clockModalStaff.name}</strong> on {selectedDate}.
-            </p>
-
-            <div style={{ marginTop: 14 }}>
-              <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>
-                Time Stamp
-              </label>
-              <input
-                type="time"
-                className="ps-input"
-                value={clockTime}
-                onChange={(e) => setClockTime(e.target.value)}
-                aria-label="Shift time"
-              />
-            </div>
-
-            <div className="sa-modal-actions">
-              <button
-                type="button"
-                className="ps-btn ps-btn--secondary"
-                onClick={() => setClockModalStaff(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="ps-btn ps-btn--primary"
-                disabled={!clockTime || saving || shifts.error}
-                onClick={() => update(clockType, clockModalStaff.id)}
-              >
-                Confirm {clockType === "in" ? "Clock In" : "Clock Out"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {entry && <ManualAttendance name={entry.staffName} date={entry.date}
+        clockIn={entry.status === "on_duty" ? entry.clockIn : null}
+        clockOut={!entry.clockIn ? entry.clockOut : null}
+        reopen={entry.status === "present"}
+        changed={shifts.error || selectedDate !== entry.date ||
+          !attendanceRecords.some(r => r.staffId === entry.staffId && r.version === entry.version)}
+        onClose={() => setEntry(null)} onSave={saveTimes} />}
     </div>
   );
 }
@@ -499,7 +460,7 @@ const SA_CSS = `
 .sa-filters { display: flex; gap: 10px; }
 .sa-filters select { height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 13px; font-weight: 550; color: var(--text-secondary); outline: none; cursor: pointer; }
 
-.sa-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-card); }
+.sa-card { container-type: inline-size; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-card); }
 .sa-table-head { display: grid; grid-template-columns: minmax(220px, 1.8fr) 140px 140px 140px 180px; align-items: center; gap: 14px; padding: 12px 18px; background: var(--surface-2); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); border-bottom: 1px solid var(--border); }
 .sa-row { display: grid; grid-template-columns: minmax(220px, 1.8fr) 140px 140px 140px 180px; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .sa-row:last-child { border-bottom: none; }
@@ -527,22 +488,18 @@ const SA_CSS = `
 
 .sa-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 48px 20px; color: var(--text-tertiary); }
 
-.sa-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.52); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(4px); }
-.sa-modal { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); width: 90%; max-width: 420px; border-radius: 20px; padding: 24px; box-shadow: var(--shadow-lg); }
-.sa-modal-title { font-size: 18px; font-weight: 750; margin-bottom: 4px; }
-.sa-modal-sub { font-size: 13px; color: var(--text-tertiary); margin: 0; }
-.sa-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
-
+@container (max-width: 920px) {
+  .sa-table-head { display: none; }
+  .sa-row { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .sa-who, .sa-actions { grid-column: 1 / -1; }
+  .sa-actions { justify-content: flex-start; flex-wrap: wrap; }
+}
 @media (max-width: 900px) {
   .sa-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .sa-kpi { padding: 12px; gap: 8px; }
   .sa-kpi-icon { width: 28px; height: 28px; }
   .sa-kpi-label { font-size: 10px; }
   .sa-kpi-val { font-size: 20px; }
-  .sa-table-head { display: none; }
-  .sa-row { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
-  .sa-who, .sa-actions { grid-column: 1 / -1; }
-  .sa-actions { justify-content: flex-start; }
   .sa-filters, .sa-head-actions { flex-wrap: wrap; }
   .sa-filters select { max-width: 100%; }
 }

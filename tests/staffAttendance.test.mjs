@@ -1,8 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyShift, manualShift, scanShift, scanAction, shiftTime, staffMappingCode } from "../lib/staffAttendance.ts";
+import { emptyShift, manualShift, manualTimes, scanShift, scanAction, shiftTime, staffMappingCode, withPendingExit } from "../lib/staffAttendance.ts";
 
 const base = emptyShift("staff-id", "2026-12-18");
+
+test("two missed staff punches save together, including after a mistaken absence", () => {
+  for (const row of [base, manualShift(base, "absent")]) {
+    const done = manualTimes(row, "in", "08:01", "16:30");
+    assert.equal(done.clockIn, "08:01");
+    assert.equal(done.clockOut, "16:30");
+    assert.equal(done.status, "present");
+    assert.equal(manualTimes(row, "in", "08:01", "07:59"), null);
+    assert.equal(manualTimes(done, "in", "17:00", "19:00"), null);
+  }
+});
+
+test("either missed staff punch can be supplied without changing the biometric time", () => {
+  const scans = [scan("exit", "17:00", "out")];
+  const missing = withPendingExit(scanShift(base, scans), scans);
+  assert.equal(missing.clockOut, "17:00");
+  assert.equal(manualTimes(missing, "in", "18:00"), null);
+  assert.equal(manualTimes(missing, "in", "08:00", "18:00"), null);
+  const filled = manualTimes(missing, "in", "08:00");
+  const arrival = scanShift(base, [scan("start", "08:00", "in")]);
+  for (const row of [filled, manualTimes(arrival, "out", "17:00")]) {
+    assert.equal(row.clockIn, "08:00");
+    assert.equal(row.clockOut, "17:00");
+    assert.equal(row.status, "present");
+    assert.equal(row.biometric, true);
+  }
+});
 const scan = (id, time, action = "toggle") => ({
   id, time, action, debounce: 120, at: Date.parse(base.date + "T" + time + ":00Z"),
 });

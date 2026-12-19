@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
-import { attendanceDay, isInGym, localDay, summarizeAttendance, type Visit } from "@/lib/attendance";
+import { attendanceDay, isInGym, localDay, localTime, missingCheckIn, punchInstant, summarizeAttendance, type Visit } from "@/lib/attendance";
 import { reportRows } from "@/lib/reportDateRange";
 import { useRole } from "../components/useRole";
-import { readVisits, recordVisit, refreshAttendance, useAttendance } from "../components/useAttendance";
+import { readVisits, saveManualVisit, refreshAttendance, useAttendance } from "../components/useAttendance";
+import { ManualAttendance } from "../components/ManualAttendance";
 import { Search, LogIn, LogOut, UserCheck } from "lucide-react";
 import { Avatar, cols, Skeleton, useToast } from "../components/ui";
 import { PendingScans } from "./PendingScans";
@@ -83,7 +84,7 @@ export default function AttendancePage() {
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState("");
   const [memberSearch, setMemberSearch] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [entry, setEntry] = useState<{ memberId: string; name: string; date: string; visit?: Visit }>();
   const { toast, show } = useToast();
 
   const read = useCallback(async (oid: string, signal: AbortSignal) => {
@@ -118,21 +119,24 @@ export default function AttendancePage() {
     setRevision(n => n + 1);
   }
 
-  async function saveVisit(memberId: string, name: string, openId?: string) {
-    if (!orgId || busyId) return;
-    setBusyId(openId || memberId);
-    const saved = await recordVisit(orgId, memberId, openId);
-    setBusyId(null);
-    if (!saved) {
-      show(`Couldn't check ${openId ? "out" : "in"}. Review the log and try again.`, "error");
-      return;
-    }
-    if (!openId) {
-      setMemberSearch("");
-      setSearch("");
-      setHistoryDay("");
-    }
-    show(`${name.split(" ")[0]} checked ${openId ? "out" : "in"}`);
+  const date = historyDay || today;
+  const editable = permissions.attendance && !!result?.data && !failed;
+  function pendingVisit(memberId: string) {
+    return logs.find(row => row.member_id === memberId && !row.check_out_at)
+      ?? logs.find(row => row.member_id === memberId && missingCheckIn(row));
+  }
+
+  async function saveVisit(time: string, end?: string) {
+    if (!entry || !editable) throw new Error("Refresh attendance and try again.");
+    const { memberId, name, visit } = entry;
+    const now = new Date();
+    const at = punchInstant(entry.date, time, now);
+    const checkOut = end ? punchInstant(entry.date, end, now) : undefined;
+    if (!at || checkOut === null) throw new Error("Check the date and time.");
+    const action = visit && !visit.check_out_at ? "out" : "in";
+    await saveManualVisit(orgId, memberId, { action, visitId: visit?.id, at, checkOut });
+    setSearch("");
+    show(name.split(" ")[0] + " · Attendance saved");
   }
 
   const mq = memberSearch.trim().toLowerCase();
@@ -160,11 +164,21 @@ export default function AttendancePage() {
     <div className="ps-page">
       <header className="ps-header">
         <div className="ps-header-text">
-          <h1 className="ps-title">Attendance</h1>
-          <p className="ps-subtitle" aria-live="polite">
+          <h1 className="text-2xl font-bold">Attendance</h1>
+        
+          {/* <p className="ps-subtitle" aria-live="polite">
             {!result?.data ? "\u00a0" : `${todayLogs.length} check-in${todayLogs.length === 1 ? "" : "s"} today, ${insideCount} in the gym now`}
-          </p>
+          </p> */}
         </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {historyDay && <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => setHistoryDay("")}>Today</button>}
+            <input className="ps-input" type="date" aria-label="Check-in date" max={today || undefined}
+              style={{ height: 36, width: 158 }} value={historyDay || today}
+              onChange={e => {
+                const value = e.target.value;
+                if (value <= today) setHistoryDay(value === today ? "" : value);
+              }} />
+          </div>
       </header>
 
       {(failed || memberError) && (
@@ -174,13 +188,12 @@ export default function AttendancePage() {
         </div>
       )}
 
-      {/* Check-in */}
-      <section className="ps-card">
+      {permissions.attendance && <section className="ps-card">
         <div className="ps-card-body" style={{ paddingBottom: matches.length || mq.length > 0 ? 12 : undefined }}>
-          <div className="ps-card-head" style={{ marginBottom: 14 }}>
+          <div className="ps-card-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
             <div>
-              <h2 className="ps-card-title">Check someone in</h2>
-              <p className="ps-card-sub">Search by name, phone, member code, or biometric PIN.</p>
+              <h2 className="ps-card-title">Manual check-in and check-out</h2>
+              {/* <p className="ps-card-sub">Choose the attendance date, then search by name, phone, member code or PIN.</p> */}
             </div>
           </div>
           <div className="ps-input-wrap">
@@ -192,7 +205,7 @@ export default function AttendancePage() {
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
               placeholder="Start typing a name or PIN"
-              aria-label="Find member to check in"
+              aria-label="Find member to check in or out"
             />
           </div>
         </div>
@@ -207,7 +220,8 @@ export default function AttendancePage() {
               </div>
             ) : (
               matches.map((m) => {
-                const inside = insideIds.has(m.id);
+                const visit = pendingVisit(m.id);
+                const checkout = visit && !visit.check_out_at;
                 return (
                   <div key={m.id} className="ps-row" style={{ ...PICK_ROW, "--inset": "68px", "--inset-sm": "64px" } as React.CSSProperties}>
                     <div className="ps-person">
@@ -223,38 +237,23 @@ export default function AttendancePage() {
                         </div>
                       </div>
                     </div>
-                    {inside ? (
-                      <span className="ps-badge ps-badge--green"><span className="ps-dot" />In gym</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ps-btn ps-btn--success ps-btn--sm"
-                        onClick={() => saveVisit(m.id, m.full_name)}
-                        disabled={!!busyId || !result?.data || failed}
-                      >
-                        <LogIn size={14} strokeWidth={2.4} /> {busyId === m.id ? "Checking in…" : "Check in"}
-                      </button>
-                    )}
+                    <button type="button"
+                      className={"ps-btn ps-btn--sm " + (checkout ? "ps-btn--secondary" : "ps-btn--success")}
+                      onClick={() => setEntry({ memberId: m.id, name: m.full_name, date, visit })}
+                      disabled={!editable}>
+                      {checkout ? <><LogOut size={14} /> Check out</> : <><LogIn size={14} /> Check in</>}
+                    </button>
                   </div>
                 );
               })
             )}
           </div>
         )}
-      </section>
+      </section>}
 
       <section className="ps-section" style={{ marginBottom: 24 }}>
         <div className="ps-section-head" style={{ alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <h2 className="ps-section-title">{historyDay ? "Check-ins" : "Today’s check-ins"}{result?.data && ` (${logs.length})`}</h2>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            {historyDay && <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm" onClick={() => setHistoryDay("")}>Today</button>}
-            <input className="ps-input" type="date" aria-label="Check-in date" max={today || undefined}
-              style={{ height: 36, width: 158 }} value={historyDay || today}
-              onChange={e => {
-                const value = e.target.value;
-                if (value <= today) setHistoryDay(value === today ? "" : value);
-              }} />
-          </div>
           <div className="ps-input-wrap" style={{ width: 220, maxWidth: "100%" }}>
             <span className="ps-input-icon"><Search size={14} /></span>
             <input
@@ -303,6 +302,7 @@ export default function AttendancePage() {
           ) : (
             filteredLogs.map((log) => {
               const isOpen = isInGym(log, today);
+              const needsIn = missingCheckIn(log);
               const member = byId.get(log.member_id);
               const dur = duration(log.check_in_at, log.check_out_at);
               const name = member?.full_name || (directory?.orgId === orgId || memberError ? "Unknown member" : "Loading member…");
@@ -322,28 +322,25 @@ export default function AttendancePage() {
                         {member?.biometric_pin && <BindingBadge pin={member.biometric_pin} />}
                       </div>
                       <div className="ps-cell-sub ps-show-sm">
-                        {log.check_out_at
+                        {needsIn ? "No check-in · Out at " + formatTime(log.check_out_at!) : log.check_out_at
                           ? `${formatTime(log.check_in_at)} to ${formatTime(log.check_out_at)}`
                           : isOpen ? `In since ${formatTime(log.check_in_at)}` : `${formatTime(log.check_in_at)} · No checkout`}
                       </div>
                     </div>
                   </div>
-                  <div className="ps-cell ps-hide-sm ps-num" style={{ color: "var(--text-primary)" }}>{formatTime(log.check_in_at)}</div>
+                  <div className="ps-cell ps-hide-sm ps-num" style={{ color: "var(--text-primary)" }}>{needsIn ? "Missing" : formatTime(log.check_in_at)}</div>
                   <div className="ps-cell ps-hide-sm ps-num">
                     {log.check_out_at ? formatTime(log.check_out_at) : !isOpen ? "No checkout" : (
                       <span className="ps-badge ps-badge--green"><span className="ps-dot" />In gym</span>
                     )}
                   </div>
-                  <div className="ps-cell ps-hide-sm ps-num">{dur || "—"}</div>
+                  <div className="ps-cell ps-hide-sm ps-num">{needsIn ? "—" : dur || "—"}</div>
                   <div className="ps-cell-end">
-                    {isOpen ? (
-                      <button
-                        type="button"
-                        className="ps-btn ps-btn--secondary ps-btn--sm"
-                        onClick={() => saveVisit(log.member_id, name, log.id)}
-                        disabled={!!busyId || failed}
-                      >
-                        <LogOut size={13} strokeWidth={2.4} /> Check out
+                    {permissions.attendance && (!log.check_out_at || needsIn) ? (
+                      <button type="button" className="ps-btn ps-btn--secondary ps-btn--sm"
+                        onClick={() => setEntry({ memberId: log.member_id, name, date, visit: log })}
+                        disabled={!editable}>
+                        {needsIn ? <><LogIn size={13} /> Check in</> : <><LogOut size={13} /> Check out</>}
                       </button>
                     ) : (
                       <span className="ps-show-sm-inline ps-cell ps-num">{dur}</span>
@@ -364,6 +361,13 @@ export default function AttendancePage() {
         onSynced={reload}
       />
 
+      {entry && <ManualAttendance name={entry.name} date={entry.date}
+        clockIn={entry.visit && !entry.visit.check_out_at ? localTime(new Date(entry.visit.check_in_at)) : null}
+        clockOut={entry.visit?.check_out_at ? localTime(new Date(entry.visit.check_out_at)) : null}
+        changed={!editable || date !== entry.date || (entry.visit
+          ? !logs.some(v => v.id === entry.visit?.id && v.check_in_at === entry.visit.check_in_at && v.check_out_at === entry.visit.check_out_at)
+          : !!pendingVisit(entry.memberId))}
+        onClose={() => setEntry(undefined)} onSave={saveVisit} />}
       {toast}
     </div>
   );

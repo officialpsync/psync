@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { reportRows, withDateBounds, type DateBounds } from "@/lib/reportDateRange";
-import { attendanceDay, localDay, isInGym, type Visit } from "@/lib/attendance";
+import { localDay, isInGym, type Visit } from "@/lib/attendance";
 
 // Share one change stream between the top bar and the page. A burst of device
 // punches should trigger one refresh, even when several panels are mounted.
@@ -107,42 +107,29 @@ export async function readVisits(orgId: string, start: string, until: string, si
   return result.data;
 }
 
-export async function recordVisit(orgId: string, memberId: string, openId?: string) {
-  const now = new Date().toISOString();
-  const logs = supabase.from("attendance_logs");
+export async function saveManualVisit(orgId: string, memberId: string, punch: {
+  action: "in" | "out"; visitId?: string; at: string; checkOut?: string;
+}) {
   try {
-    if (openId) {
-      const { data, error } = await logs.update({ check_out_at: now })
-        .eq("org_id", orgId).eq("member_id", memberId).eq("id", openId)
-        .is("check_out_at", null).select("id").single();
-      return !error && !!data;
-    }
-    // Recheck after a stale tab or a simultaneous gateway punch.
-    const { start, until } = attendanceDay(localDay(new Date(now)));
-    const { data, error } = await logs.select("id").eq("org_id", orgId).eq("member_id", memberId)
-      .gte("check_in_at", start).lt("check_in_at", until).is("check_out_at", null).limit(1);
-    if (error || data?.length) return false;
-    const visit = { org_id: orgId, member_id: memberId, method: "manual", check_in_at: now };
-    const insert = await logs.insert(visit);
-    if (!insert.error) return true;
-    if (insert.error.code !== "23502" || !insert.error.message.includes("branch_id")) return false;
-    // Some gyms require a branch for manual visits too. Use the member's
-    // actual branch, or the only branch when their profile has none.
-    const member = await supabase.from("members").select("branch_id")
-      .eq("org_id", orgId).eq("id", memberId).single();
-    if (!member.data) return false;
-    let branchId = member.data.branch_id;
-    if (!branchId) {
-      const branches = await supabase.from("branches").select("id").eq("org_id", orgId).limit(2);
-      if (branches.data?.length !== 1) return false;
-      branchId = branches.data[0].id;
-    }
-    const retry = await supabase.from("attendance_logs").insert({ ...visit, branch_id: branchId });
-    return !retry.error;
-  } catch {
-    return false;
+    const response = await fetch("/api/attendance/manual", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ memberId, ...punch, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    });
+    if (!response.ok) throw new Error((await response.json()).error || "Couldn’t save attendance.");
   } finally {
     refreshAttendance(orgId);
+  }
+}
+
+// Quick action on the member profile.
+export async function recordVisit(orgId: string, memberId: string, openId?: string) {
+  try {
+    await saveManualVisit(orgId, memberId, {
+      action: openId ? "out" : "in", visitId: openId, at: new Date().toISOString(),
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 

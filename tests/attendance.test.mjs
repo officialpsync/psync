@@ -1,11 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attendanceDay, isInGym, localDay, summarizeAttendance } from "../lib/attendance.ts";
+import { attendanceDay, isInGym, localDay, missingCheckIn, punchInstant, summarizeAttendance, visitConflict } from "../lib/attendance.ts";
 
 process.env.TZ = "Asia/Kolkata";
 const now = new Date("2026-12-01T04:00:00Z");
 const visit = (member_id, check_in_at, check_out_at = null, method = "manual") =>
   ({ id: member_id + check_in_at, member_id, check_in_at, check_out_at, method });
+
+test("manual punches use the selected local day and reject invalid or future times", () => {
+  const current = new Date("2026-12-01T04:00:56Z");
+  assert.equal(punchInstant("2026-12-01", "09:30", current), current.toISOString());
+  assert.equal(punchInstant("2026-12-01", "00:01", current), "2026-11-30T18:31:00.000Z");
+  assert.equal(punchInstant("2026-11-30", "22:30", current), "2026-11-30T17:00:00.000Z");
+  assert.equal(punchInstant("2026-12-01", "09:31", current), null);
+  assert.equal(punchInstant("2026-11-31", "01:00", current), null);
+  assert.equal(punchInstant("2026-11-30", "25:00", current), null);
+});
+
+test("manual visits cannot overlap a device visit or create a second open check-in", () => {
+  const at = time => Date.parse("2026-12-01T" + time + ":00Z");
+  const row = visit("a", "2026-12-01T03:00:00Z", null, "biometric_face");
+  assert.equal(visitConflict([row], at("04:00"), Infinity), true);
+  assert.equal(visitConflict([row], at("03:00"), at("04:00"), row.id), false);
+  assert.equal(visitConflict([row], at("01:00"), at("02:59")), false);
+  row.check_out_at = "2026-12-01T05:00:00Z";
+  assert.equal(visitConflict([row], at("04:00"), at("06:00")), true);
+  assert.equal(visitConflict([row], at("05:01"), Infinity), false);
+  assert.equal(missingCheckIn(row), false);
+  row.check_in_at = row.check_out_at;
+  assert.equal(missingCheckIn(row), true);
+  assert.equal(missingCheckIn({ ...row, method: "manual" }), false);
+});
 
 test("attendance uses local calendar days across a UTC month boundary", () => {
   assert.deepEqual(attendanceDay(localDay(now)), {

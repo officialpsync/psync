@@ -1,7 +1,7 @@
 import "./guard";
 import { createHash } from "node:crypto";
 import { redis } from "./rateLimit";
-import { emptyShift, manualShift, scanAction, scanShift, staffMappingCode, type Shift, type StaffScan } from "@/lib/staffAttendance";
+import { emptyShift, manualTimes, withPendingExit, scanAction, scanShift, staffMappingCode, type Shift, type StaffScan } from "@/lib/staffAttendance";
 import { formatLocalDate, type gatewayPunchParams } from "@/lib/gatewayLogic";
 import { adminClient } from "./auth";
 import { callGateway, UUID_RE } from "./biometricGateway";
@@ -27,7 +27,9 @@ export async function shifts(org: string, start: number, end: number) {
   const results: Shift[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const values = await redis.hmget<Record<string, Entry>>(rows, ...ids.slice(i, i + 100));
-    for (const entry of Object.values(values ?? {})) if (entry) results.push(entry.row);
+    for (const entry of Object.values(values ?? {})) {
+      if (entry) results.push(withPendingExit(entry.row, entry.scans ?? []));
+    }
   }
   return results;
 }
@@ -50,8 +52,7 @@ export async function saveShift(org: string, staffId: string, date: string,
       next = { row: { ...updated, version: row.version + 1 }, base, scans, processed: [...processed, change.scan.id] };
     } else {
       if (change.version !== row.version) return null;
-      let updated = manualShift(row, change.action, change.time);
-      if (updated && change.clockOut) updated = manualShift(updated, "out", change.clockOut);
+      const updated = manualTimes(withPendingExit(row, current?.scans ?? []), change.action, change.time, change.clockOut);
       if (!updated) return null;
       next = { row: updated, base: updated, scans: [], processed };
     }

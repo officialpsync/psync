@@ -4,6 +4,7 @@ import { staffMappingCode } from "@/lib/staffAttendance";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Copy,
   Fingerprint,
   Link2,
@@ -115,8 +116,8 @@ export function BiometricSyncPanel({
   const [loading, setLoading] = useState(true);
   const [gatewayErr, setGatewayErr] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  // PIN binding is open by default (including compact/attendance usage);
-  // the "Bind PINs / Hide PIN binding" toggle still collapses it.
+  // Keep the PIN view independent of the attendance panel disclosure.
+  const [panelOpen, setPanelOpen] = useState(!compact);
   const [expanded, setExpanded] = useState(true);
 
   // Per-PIN member binding selection
@@ -402,11 +403,11 @@ export function BiometricSyncPanel({
 
   return (
     <section className="ps-card" style={{ marginBottom: 16 }}>
-      <div className="ps-card-body" style={{ paddingBottom: expanded ? 14 : undefined }}>
+      <div className="ps-card-body" style={{ paddingBottom: panelOpen && expanded ? 14 : undefined }}>
         <div
           className="ps-card-head"
           style={{
-            marginBottom: expanded ? 14 : 0,
+            marginBottom: panelOpen && expanded ? 14 : 0,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -414,7 +415,8 @@ export function BiometricSyncPanel({
             flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+            position: "relative", flex: compact ? "1 1 100%" : undefined, paddingRight: compact ? 32 : 0 }}>
             <span
               className={`ps-badge ${selectedDevice ? (isOnline ? "ps-badge--green" : "ps-badge--amber") : ""}`}
             >
@@ -431,7 +433,20 @@ export function BiometricSyncPanel({
             </span>
             <div>
               <h2 className="ps-card-title" style={{ margin: 0 }}>
-                Biometric Gateway Sync
+                {compact ? (
+                  <button
+                    type="button"
+                    aria-expanded={panelOpen}
+                    onClick={() => setPanelOpen(open => !open)}
+                    style={{ border: 0, background: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer" }}
+                  >
+                    Biometric Gateway Sync
+                    <span aria-hidden="true" style={{ position: "absolute", inset: 0, display: "flex",
+                      alignItems: "center", justifyContent: "flex-end" }}>
+                      <ChevronDown size={18} style={{ transform: panelOpen ? "rotate(180deg)" : undefined }} />
+                    </span>
+                  </button>
+                ) : "Biometric Gateway Sync"}
               </h2>
               <p className="ps-card-sub" style={{ margin: 0 }}>
                 {selectedDevice
@@ -441,7 +456,7 @@ export function BiometricSyncPanel({
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: panelOpen ? "flex" : "none", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {selectedDevice && (
               <>
                 <button
@@ -469,6 +484,7 @@ export function BiometricSyncPanel({
                 type="button"
                 className="ps-btn ps-btn--secondary ps-btn--sm"
                 onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
               >
                 <Users size={13} />
                 {expanded ? "Hide PIN binding" : `Bind PINs (${users.length})`}
@@ -477,7 +493,7 @@ export function BiometricSyncPanel({
           </div>
         </div>
 
-        {expanded && (
+        {panelOpen && expanded && (
           <>
             {gatewayErr && (
               <div

@@ -4,6 +4,7 @@ import { sameOrigin, ok, fail, readJson } from "@/lib/server/http";
 import { saveShift, shifts } from "@/lib/server/staffAttendance";
 import { UUID_RE } from "@/lib/server/biometricGateway";
 import { validCustom } from "@/lib/reportDateRange";
+import { shiftTime } from "@/lib/staffAttendance";
 
 async function handle(req: NextRequest) {
   if (!sameOrigin(req)) return fail(403, "Cross-origin request.");
@@ -19,11 +20,21 @@ async function handle(req: NextRequest) {
       return ok({ shifts: await shifts(orgId, start ? Date.parse(start) : 0, end ? Date.parse(end) : 8640000000000000) });
     }
     const body = await readJson(req, 4096);
-    const { staffId, date, action, time, version, clockOut } = body ?? {};
+    const { staffId, date, action, time, version, clockOut, timeZone = "Asia/Kolkata" } = body ?? {};
     if (typeof staffId !== "string" || !UUID_RE.test(staffId) || typeof date !== "string" ||
-        !validCustom(date, date) || Date.parse(date) > Date.now() + 86400000 ||
+        !validCustom(date, date) || typeof timeZone !== "string" ||
         typeof version !== "number" || typeof action !== "string" || !["in", "out", "absent"].includes(action) ||
-        (clockOut && (version !== 0 || action !== "in"))) return fail(400, "Invalid shift.");
+        (clockOut != null && action !== "in")) return fail(400, "Invalid shift.");
+    let now: string;
+    try {
+      now = new Intl.DateTimeFormat("sv-SE", {
+        timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).format(new Date());
+    } catch { return fail(400, "Invalid time zone."); }
+    const times = action === "absent" ? [] : clockOut == null ? [time] : [time, clockOut];
+    if (date > now.slice(0, 10) || times.some(t => !shiftTime(t) || date + " " + shiftTime(t) > now)) {
+      return fail(400, "Enter valid shift times up to now.");
+    }
     const { data, error } = await adminClient().from("staff").select("id, is_active")
       .eq("org_id", orgId).eq("id", staffId).maybeSingle();
     if (error) throw error;
