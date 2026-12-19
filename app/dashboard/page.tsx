@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attendanceDay, isInGym, localDay as isoDay, summarizeAttendance } from "@/lib/attendance";
+import { useStaffAttendance } from "./components/useStaffAttendance";
 import { readVisits, useAttendance, refreshAttendance } from "./components/useAttendance";
 import Link from "next/link";
 import clsx from "clsx";
@@ -379,6 +380,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [bioSync, setBioSync] = useState<BioSync | null>(null);
   const [revenue, setRevenue] = useState<Point[]>([]);   // 12 months, oldest first, paise
+  const staffShifts = useStaffAttendance(isManager ? roleData.org_id : "");
   const attendance = useAttendance(roleData.org_id, readAttendance);
   const counts = attendance?.data;
   const week = counts?.days ?? [];
@@ -865,7 +867,7 @@ export default function DashboardPage() {
                 <div className="db-checkin-menu-sep" />
 
                 <Link
-                  href="/dashboard/staff"
+                  href="/dashboard/staff/attendance"
                   className="db-checkin-menu-item"
                   role="menuitem"
                   onClick={() => setCheckInDropdownOpen(false)}
@@ -1037,14 +1039,15 @@ export default function DashboardPage() {
                 <div className="db-update-sub">{isToday ? "Scheduled today" : "Active schedules"}</div>
               </Link>
 
-              <Link href="/dashboard/staff" className="db-update-cell db-tone-purple">
+              <Link href="/dashboard/staff/attendance" className="db-update-cell db-tone-purple">
                 <div className="db-update-head">
                   <span className="db-update-icon"><UsersRound size={15} strokeWidth={2.4} /></span>
                   <ChevronRight size={13} className="db-update-chev" />
                 </div>
                 <div className="db-update-val">{stats === null ? "-" : fullNum(curStaff)}</div>
                 <div className="db-update-lbl">Employees</div>
-                <div className="db-update-sub">Active staff</div>
+                <div className="db-update-sub">{staffShifts.rows && !staffShifts.error
+                  ? `${staffShifts.rows.filter(s => s.status === "on_duty").length} on duty now` : "Active staff"}</div>
               </Link>
 
               {/* Biometric gateway sync: today's check-ins + the essentials the

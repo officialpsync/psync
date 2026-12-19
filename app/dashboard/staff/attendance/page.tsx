@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo } from "react";
+import { emptyShift, shiftTime, type Shift } from "@/lib/staffAttendance";
+import { useStaffAttendance } from "../../components/useStaffAttendance";
+import { StaffPins } from "./StaffPins";
 import Link from "next/link";
 import {
   ChevronRight, Calendar, UserCheck, Clock, CheckCircle2,
-  XCircle, Search, Download, Plus, Filter, AlertCircle,
-  LogIn, LogOut, ArrowRight, ShieldCheck, Users
+  XCircle, Search, Download, Plus,
+  LogIn, LogOut, Users
 } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { useRole, type StaffRole } from "../../components/useRole";
@@ -23,27 +26,25 @@ type StaffMember = {
   is_active: boolean;
 };
 
-type StaffAttendanceRecord = {
-  id: string;
-  staffId: string;
-  staffName: string;
-  role: StaffRole;
-  date: string;
-  clockIn: string | null;
-  clockOut: string | null;
-  status: "on_duty" | "present" | "absent" | "not_clocked_in";
-  shift?: string;
-  notes?: string;
-};
+type LegacyRecord = Pick<Shift, "staffId" | "date" | "status" | "clockIn" | "clockOut">;
 
 export default function StaffAttendancePage() {
   const roleData = useRole();
-  const { show } = useToast();
-
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<StaffAttendanceRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { toast, show } = useToast();
+  const org = ["owner", "manager"].includes(roleData.staff_role) ? roleData.org_id : "";
+  const [day, setDay] = useState("");
+  const shifts = useStaffAttendance(org, day);
+  const selectedDate = shifts.date;
+  const [roster, setRoster] = useState<{ org: string; staff: StaffMember[] }>();
+  const staffList = useMemo(() => roster?.org === org ? roster.staff : [], [roster, org]);
+  const [rosterError, setRosterError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [legacy, setLegacy] = useState<LegacyRecord[]>([]);
+  const loading = (!rosterError && roster?.org !== org) || !shifts.rows;
+  const attendanceRecords = useMemo(() => staffList.map(s => {
+    const shift = shifts.rows?.find(r => r.staffId === s.id) ?? emptyShift(s.id, selectedDate);
+    return { ...shift, staffName: s.name, role: s.role };
+  }), [staffList, shifts.rows, selectedDate]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [roleFilter, setRoleFilter] = useState<string>("all");
@@ -53,133 +54,73 @@ export default function StaffAttendancePage() {
   const [clockTime, setClockTime] = useState("");
   const [clockType, setClockType] = useState<"in" | "out">("in");
 
-  // Load staff list & attendance
-  const loadData = useCallback(async () => {
-    if (!roleData.org_id) return;
-    setLoading(true);
-
-    try {
-      // 1. Fetch real gym staff from Supabase
-      const { data: staffData, error: staffErr } = await supabase
-        .from("staff")
-        .select("id, name, role, phone, email, is_active")
-        .eq("org_id", roleData.org_id)
-        .order("name");
-
-      if (staffErr) throw staffErr;
-      const staff: StaffMember[] = staffData || [];
-      setStaffList(staff);
-
-      // 2. Fetch logged attendance for this org and selected date from storage/DB
-      const storageKey = `psync_staff_att_${roleData.org_id}_${selectedDate}`;
-      const saved = localStorage.getItem(storageKey);
-      let savedMap = new Map<string, StaffAttendanceRecord>();
-
-      if (saved) {
-        try {
-          const parsed: StaffAttendanceRecord[] = JSON.parse(saved);
-          parsed.forEach((r) => savedMap.set(r.staffId, r));
-        } catch {
-          savedMap.clear();
-        }
-      }
-
-      // 3. Map every real staff member to their actual attendance state (NO fake times)
-      const records: StaffAttendanceRecord[] = staff.map((s) => {
-        const existing = savedMap.get(s.id);
-        if (existing) {
-          return {
-            ...existing,
-            staffName: s.name,
-            role: s.role,
-          };
-        }
-        return {
-          id: `att_${s.id}_${selectedDate}`,
-          staffId: s.id,
-          staffName: s.name,
-          role: s.role,
-          date: selectedDate,
-          clockIn: null,
-          clockOut: null,
-          status: "not_clocked_in",
-        };
-      });
-
-      setAttendanceRecords(records);
-    } catch (err: any) {
-      console.error("Staff attendance load error:", err);
-      show("Failed to load staff attendance", "error");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!org) return;
+    const controller = new AbortController();
+    async function load() {
+      const { data, error } = await supabase.from("staff")
+        .select("id, name, role, phone, email, is_active").eq("org_id", org)
+        .order("name").abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      setRosterError(!!error);
+      if (data) setRoster({ org, staff: data });
     }
-  }, [roleData.org_id, selectedDate, show]);
+    void load();
+    window.addEventListener("focus", load);
+    return () => { controller.abort(); window.removeEventListener("focus", load); };
+  }, [org]);
 
   useEffect(() => {
-    if (!roleData.loading) {
-      loadData();
+    if (!org || !selectedDate) return;
+    const key = `psync_staff_att_${org}_${selectedDate}`;
+    function readLocal() {
+      try {
+        const old = JSON.parse(localStorage.getItem(key) || "[]");
+        setLegacy(Array.isArray(old) ? old.filter(r => r?.date === selectedDate && r.status !== "not_clocked_in") : []);
+      } catch { setLegacy([]); }
     }
-  }, [roleData.loading, selectedDate, loadData]);
+    readLocal();
+  }, [org, selectedDate]);
+  const unsynced = legacy.filter(old => old.date === selectedDate && attendanceRecords.some(r =>
+    r.staffId === old.staffId && !r.version));
 
-  // Persist records
-  const saveRecords = (newRecords: StaffAttendanceRecord[]) => {
-    setAttendanceRecords(newRecords);
-    if (roleData.org_id) {
-      localStorage.setItem(`psync_staff_att_${roleData.org_id}_${selectedDate}`, JSON.stringify(newRecords));
-    }
-  };
-
-  // Clock In / Clock Out Handler
-  const handleClockAction = (staff: StaffMember, type: "in" | "out") => {
-    const nowStr = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+  function handleClockAction(staff: StaffMember, type: "in" | "out") {
+    setClockTime(new Date().toTimeString().slice(0, 5));
     setClockModalStaff(staff);
     setClockType(type);
-    setClockTime(nowStr);
-  };
+  }
 
-  const confirmClockAction = () => {
-    if (!clockModalStaff) return;
-    const nowStr = clockTime || new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+  async function save(staffId: string, action: string, time?: string | null, clockOut?: string | null) {
+    const row = attendanceRecords.find(r => r.staffId === staffId);
+    if (!row || !shifts.rows || shifts.error) throw new Error("Staff record has changed. Refresh and retry.");
+    const res = await fetch("/api/staff/attendance", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ date: selectedDate, staffId, action, time, version: row.version, clockOut }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || "Couldn’t save attendance.");
+  }
 
-    const updated = attendanceRecords.map((r) => {
-      if (r.staffId === clockModalStaff.id) {
-        if (clockType === "in") {
-          return {
-            ...r,
-            clockIn: nowStr,
-            status: "on_duty" as const,
-          };
-        } else {
-          return {
-            ...r,
-            clockOut: nowStr,
-            status: "present" as const,
-          };
+  async function update(action: "in" | "out" | "absent" | "import", staffId?: string) {
+    if (saving || !shifts.rows || shifts.error) return;
+    setSaving(true);
+    try {
+      if (action === "import") {
+        for (const old of unsynced) {
+          if (old.status === "absent") await save(old.staffId, "absent");
+          else if (shiftTime(old.clockIn) && (!old.clockOut || shiftTime(old.clockOut))) {
+            await save(old.staffId, "in", old.clockIn, old.clockOut);
+          } else throw new Error("A saved shift has an invalid time. Enter it manually.");
         }
-      }
-      return r;
-    });
-
-    saveRecords(updated);
-    show(`${clockModalStaff.name} clocked ${clockType === "in" ? "in at " + nowStr : "out at " + nowStr}`, "success");
-    setClockModalStaff(null);
-  };
-
-  const markAbsent = (staffId: string, staffName: string) => {
-    const updated = attendanceRecords.map((r) => {
-      if (r.staffId === staffId) {
-        return {
-          ...r,
-          clockIn: null,
-          clockOut: null,
-          status: "absent" as const,
-        };
-      }
-      return r;
-    });
-    saveRecords(updated);
-    show(`Marked ${staffName} as absent`, "success");
-  };
+      } else if (staffId) await save(staffId, action, clockTime);
+      setClockModalStaff(null);
+      show("Staff attendance saved");
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn’t save attendance.", "error");
+    } finally {
+      setSaving(false);
+      shifts.refresh();
+    }
+  }
 
   // Export to CSV
   const handleExport = () => {
@@ -227,6 +168,7 @@ export default function StaffAttendancePage() {
   return (
     <div className="ps-page sa-page">
       <DesignStyles />
+      {toast}
       <style>{SA_CSS}</style>
 
       {/* Header */}
@@ -240,7 +182,7 @@ export default function StaffAttendancePage() {
             <span>Attendance</span>
           </div>
           <h1>Staff Attendance</h1>
-          <p>Track daily check-ins, duty shifts, and staff hours synced directly with your gym roster.</p>
+          <p>Track clock-ins, clock-outs and absences across your gym’s devices.</p>
         </div>
 
         <div className="sa-head-actions">
@@ -249,15 +191,16 @@ export default function StaffAttendancePage() {
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              max={new Date().toISOString().split("T")[0]}
+              disabled={saving}
+              onChange={e => { setDay(e.target.value === shifts.today ? "" : e.target.value); setClockModalStaff(null); }}
+              max={shifts.today || undefined}
             />
           </label>
           <button
             type="button"
             className="ps-btn ps-btn--secondary ps-btn--sm"
             onClick={handleExport}
-            disabled={attendanceRecords.length === 0}
+            disabled={loading || shifts.error || attendanceRecords.length === 0}
           >
             <Download size={14} />
             <span>Export CSV</span>
@@ -281,7 +224,7 @@ export default function StaffAttendancePage() {
             <UserCheck size={18} />
           </div>
           <div>
-            <div className="sa-kpi-label">On Duty Now</div>
+            <div className="sa-kpi-label">{selectedDate === shifts.today ? "On Duty Now" : "Open Shifts"}</div>
             <div className="sa-kpi-val">{onDutyCount}</div>
           </div>
         </div>
@@ -304,6 +247,16 @@ export default function StaffAttendancePage() {
           </div>
         </div>
       </div>
+
+      {org && <StaffPins key={org} staff={staffList} changed={shifts.refresh} />}
+      {(shifts.error || rosterError) && <p role="alert">Couldn’t refresh staff attendance.
+        <button className="sa-link-btn" onClick={() => window.dispatchEvent(new Event("focus"))}>Retry</button>
+      </p>}
+      {!loading && !!unsynced.length && <p role="status">
+        {unsynced.length} attendance records are saved only on this browser for this date.{" "}
+        <button className="ps-btn ps-btn--secondary ps-btn--sm" disabled={saving || shifts.error}
+          onClick={() => update("import")}>Import saved records</button>
+      </p>}
 
       {/* Toolbar */}
       <div className="sa-toolbar">
@@ -349,7 +302,7 @@ export default function StaffAttendancePage() {
 
         {loading ? (
           <div style={{ padding: 24 }}>
-            <Skeleton height={44} count={4} />
+            <Skeleton w="100%" h={120} />
           </div>
         ) : filteredRecords.length === 0 ? (
           <div className="sa-empty">
@@ -377,12 +330,12 @@ export default function StaffAttendancePage() {
             };
 
             return (
-              <div key={r.id} className="sa-row">
+              <div key={r.staffId} className="sa-row">
                 <div className="sa-who">
                   <Avatar name={r.staffName} size={36} />
                   <div>
                     <div className="sa-name">{r.staffName}</div>
-                    <div className="sa-role-badge">{r.role.replace(/_/g, " ")}</div>
+                    <div className="sa-role-badge">{r.role.replace(/_/g, " ")}{r.biometric ? " · Biometric" : ""}</div>
                   </div>
                 </div>
 
@@ -409,7 +362,7 @@ export default function StaffAttendancePage() {
                 <div>
                   {r.status === "on_duty" && (
                     <span className="sa-status sa-status--duty">
-                      <span className="sa-dot" /> On Duty
+                      <span className="sa-dot" /> {selectedDate === shifts.today ? "On Duty" : "No clock out"}
                     </span>
                   )}
                   {r.status === "present" && (
@@ -434,6 +387,7 @@ export default function StaffAttendancePage() {
                     <button
                       type="button"
                       className="ps-btn ps-btn--sm ps-btn--secondary"
+                      disabled={saving || shifts.error}
                       onClick={() => handleClockAction(staffObj, "out")}
                     >
                       <LogOut size={13} />
@@ -443,6 +397,7 @@ export default function StaffAttendancePage() {
                     <button
                       type="button"
                       className="ps-btn ps-btn--sm ps-btn--primary"
+                      disabled={!staffObj.is_active || saving || shifts.error}
                       onClick={() => handleClockAction(staffObj, "in")}
                     >
                       <LogIn size={13} />
@@ -454,7 +409,10 @@ export default function StaffAttendancePage() {
                     <button
                       type="button"
                       className="sa-link-btn"
-                      onClick={() => markAbsent(r.staffId, r.staffName)}
+                      disabled={saving || shifts.error}
+                      onClick={() => {
+                        if (!r.clockIn || window.confirm(`Replace ${r.staffName}’s recorded shift with an absence?`)) update("absent", r.staffId);
+                      }}
                       title="Mark as absent"
                     >
                       Absent
@@ -484,11 +442,11 @@ export default function StaffAttendancePage() {
                 Time Stamp
               </label>
               <input
-                type="text"
+                type="time"
                 className="ps-input"
                 value={clockTime}
                 onChange={(e) => setClockTime(e.target.value)}
-                placeholder="e.g. 09:30 AM"
+                aria-label="Shift time"
               />
             </div>
 
@@ -503,7 +461,8 @@ export default function StaffAttendancePage() {
               <button
                 type="button"
                 className="ps-btn ps-btn--primary"
-                onClick={confirmClockAction}
+                disabled={!clockTime || saving || shifts.error}
+                onClick={() => update(clockType, clockModalStaff.id)}
               >
                 Confirm {clockType === "in" ? "Clock In" : "Clock Out"}
               </button>
@@ -575,8 +534,16 @@ const SA_CSS = `
 .sa-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 
 @media (max-width: 900px) {
-  .sa-table-head, .sa-row { grid-template-columns: 1fr auto; }
-  .sa-table-head > :not(:first-child):not(:last-child),
-  .sa-row > :not(:first-child):not(:last-child) { display: none; }
+  .sa-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sa-kpi { padding: 12px; gap: 8px; }
+  .sa-kpi-icon { width: 28px; height: 28px; }
+  .sa-kpi-label { font-size: 10px; }
+  .sa-kpi-val { font-size: 20px; }
+  .sa-table-head { display: none; }
+  .sa-row { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .sa-who, .sa-actions { grid-column: 1 / -1; }
+  .sa-actions { justify-content: flex-start; }
+  .sa-filters, .sa-head-actions { flex-wrap: wrap; }
+  .sa-filters select { max-width: 100%; }
 }
 `;

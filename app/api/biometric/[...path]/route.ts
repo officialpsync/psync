@@ -86,9 +86,12 @@ async function handle(req: NextRequest, pathSegments: string[]) {
       "statistics",
       "heartbeats",
     ]);
-    const isDeleteMember = sub.startsWith("members/") && req.method === "DELETE";
+    // All mapping writes must use the checked staff or member binding routes.
+    if ((sub === "members" || sub.startsWith("members/")) && req.method !== "GET") {
+      return fail(403, "Use PIN binding to change a device assignment.");
+    }
     const isPatchDeviceUser = /^users\/[^/]+$/.test(sub) && req.method === "PATCH";
-    if (!allowedSubs.has(sub) && !isDeleteMember && !isPatchDeviceUser) {
+    if (!allowedSubs.has(sub) && !isPatchDeviceUser) {
       return fail(404, "Endpoint not found.");
     }
 

@@ -16,6 +16,7 @@ import {
 import { DateRangeFilter, useReportRange } from "@/app/dashboard/components/DateRangeFilter";
 import { reportRows, withDateBounds } from "@/lib/reportDateRange";
 import { createClient } from "@/lib/supabase";
+import { useStaffAttendance } from "../../components/useStaffAttendance";
 import { useRole, type StaffRole } from "../../components/useRole";
 import { Avatar, Skeleton, useToast } from "../../components/ui";
 import { DesignStyles } from "../../components/DesignSystem";
@@ -79,6 +80,7 @@ const CHART_PALETTE = ["#0a84ff", "#30b0c7", "#34c759", "#ff9f0a", "#af52de", "#
 function StaffReportsAndSettingsContent() {
   const roleData = useRole();
   const { bounds } = useReportRange();
+  const shifts = useStaffAttendance(["owner", "manager"].includes(roleData.staff_role) ? roleData.org_id : "", bounds);
   const settingsOrg = useRef<string | null>(null);
   const [reportError, setReportError] = useState(false);
   const searchParams = useSearchParams();
@@ -351,6 +353,12 @@ function StaffReportsAndSettingsContent() {
             </div>
           </div>
 
+          <section className="srs-card">
+            <h3 className="srs-card-title">Staff attendance</h3>
+            <p className="srs-card-sub">{shifts.error ? "Attendance unavailable" : !shifts.rows ? "Loading shifts…" :
+              `${shifts.rows.filter(r => r.clockIn).length} shifts started · ${shifts.rows.filter(r => r.clockOut).length} completed · ${shifts.rows.filter(r => r.status === "absent").length} absences`}</p>
+            <Link href="/dashboard/staff/attendance" className="ps-btn ps-btn--secondary ps-btn--sm">View daily attendance</Link>
+          </section>
           {/* Charts Row */}
           <div className="srs-charts-grid">
             {/* Role Breakdown (100% true DB) */}
@@ -612,7 +620,7 @@ function StaffReportsAndSettingsContent() {
 
 export default function StaffReportsAndSettingsPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 32 }}><Skeleton height={60} count={3} /></div>}>
+    <Suspense fallback={<div style={{ padding: 32 }}><Skeleton w="100%" h={180} /></div>}>
       <StaffReportsAndSettingsContent />
     </Suspense>
   );

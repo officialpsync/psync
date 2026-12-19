@@ -122,8 +122,23 @@ export async function recordVisit(orgId: string, memberId: string, openId?: stri
     const { data, error } = await logs.select("id").eq("org_id", orgId).eq("member_id", memberId)
       .gte("check_in_at", start).lt("check_in_at", until).is("check_out_at", null).limit(1);
     if (error || data?.length) return false;
-    const insert = await logs.insert({ org_id: orgId, member_id: memberId, method: "manual", check_in_at: now });
-    return !insert.error;
+    const visit = { org_id: orgId, member_id: memberId, method: "manual", check_in_at: now };
+    const insert = await logs.insert(visit);
+    if (!insert.error) return true;
+    if (insert.error.code !== "23502" || !insert.error.message.includes("branch_id")) return false;
+    // Some gyms require a branch for manual visits too. Use the member's
+    // actual branch, or the only branch when their profile has none.
+    const member = await supabase.from("members").select("branch_id")
+      .eq("org_id", orgId).eq("id", memberId).single();
+    if (!member.data) return false;
+    let branchId = member.data.branch_id;
+    if (!branchId) {
+      const branches = await supabase.from("branches").select("id").eq("org_id", orgId).limit(2);
+      if (branches.data?.length !== 1) return false;
+      branchId = branches.data[0].id;
+    }
+    const retry = await supabase.from("attendance_logs").insert({ ...visit, branch_id: branchId });
+    return !retry.error;
   } catch {
     return false;
   } finally {

@@ -1,3 +1,4 @@
+import { processStaffPunch } from "@/lib/server/staffAttendance";
 import { processGatewayPunch } from "@/lib/processGatewayPunch";
 // POST /api/gateway/attendance
 // Receives one attendance punch from psync-gateway, resolves member by member_id
@@ -45,8 +46,22 @@ export async function POST(req: Request) {
     return Response.json({ error: "member_id or resolvable device_user_id required" }, { status: 422 });
   }
 
-  const { data, error } = await processGatewayPunch(admin,
-    gatewayPunchParams(body, gymId, memberId, sourceEventId, punchedAtRaw));
+  const punch = gatewayPunchParams(body, gymId, memberId, sourceEventId, punchedAtRaw);
+  const { data, error } = await processGatewayPunch(admin, punch);
+
+  // The member RPC verifies gym membership before writing anything. Only
+  // explicitly linked staff IDs may take the staff path.
+  if (!error && data?.error === "member_not_found") {
+    try {
+      const shift = await processStaffPunch(punch);
+      if (shift) return Response.json({
+        ok: true, received: shift.duplicate ? 0 : 1, duplicate: shift.duplicate,
+        staff_id: memberId, status: shift.row.status,
+      });
+    } catch {
+      return Response.json({ error: "Staff attendance temporarily unavailable" }, { status: 503 });
+    }
+  }
 
   if (error) {
     return Response.json({ error: error.message }, { status: 500 });

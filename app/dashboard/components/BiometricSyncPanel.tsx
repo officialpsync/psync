@@ -1,5 +1,6 @@
 "use client";
 
+import { staffMappingCode } from "@/lib/staffAttendance";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -665,6 +666,11 @@ export function BiometricSyncPanel({
                     </div>
                   ) : (
                     users.map((u) => {
+                      if (u.linked_member_id && u.linked_member_code === staffMappingCode(u.linked_member_id)) {
+                        return <div key={u.id} className="ps-row" style={{ padding: "12px 4px" }}>
+                          <span>PIN {u.device_user_id} · Staff · Manage in Staff Attendance</span>
+                        </div>;
+                      }
                       const devName = cleanName(u.name, u.raw_name);
                       const encrypted = !devName && looksEncrypted(u.raw_name, u.raw_name);
                       const matchedLocal = memberByPin.get(String(u.device_user_id));

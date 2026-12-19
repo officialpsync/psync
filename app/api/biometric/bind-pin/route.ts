@@ -1,3 +1,4 @@
+import { deviceMappings } from "@/lib/server/staffAttendance";
 // app/api/biometric/bind-pin/route.ts
 // Multi-tenant endpoint to bind/unbind a gym member's biometric_pin and sync
 // the mapping to the organization's assigned psync-gateway device(s).
@@ -59,6 +60,23 @@ export async function POST(req: NextRequest) {
 
   const oldPin = member.biometric_pin ? String(member.biometric_pin).trim() : null;
 
+  const targetDeviceIds: string[] = [];
+  if (isGatewayConfigured()) {
+    if (deviceId) targetDeviceIds.push(deviceId);
+    else {
+      const devices = await listOrgDevices(ctx.orgId);
+      if (!devices.ok) return fail(502, "Could not verify device assignments.");
+      targetDeviceIds.push(...devices.devices.map(d => d.id));
+    }
+  }
+  for (const id of targetDeviceIds) {
+    const mappings = await deviceMappings(id);
+    if (!mappings) return fail(502, "Could not verify device assignments.");
+    if (mappings.some(m => (m.device_user_id === pin || m.device_user_id === oldPin) && m.member_id !== memberId)) {
+      return fail(409, "A PIN is already linked to someone else on this device.");
+    }
+  }
+
   // Update member biometric_pin (unique per org via uq_members_org_biometric_pin).
   if (oldPin !== pin) {
     const { error: updErr } = await db
@@ -81,15 +99,6 @@ export async function POST(req: NextRequest) {
   const warnings: string[] = [];
 
   if (isGatewayConfigured()) {
-    let targetDeviceIds: string[] = [];
-    if (deviceId) {
-      targetDeviceIds = [deviceId];
-    } else {
-      const devList = await listOrgDevices(ctx.orgId);
-      if (devList.ok) targetDeviceIds = devList.devices.map((d) => d.id);
-      else warnings.push("Could not fetch org devices from gateway.");
-    }
-
     for (const devId of targetDeviceIds) {
       if (oldPin && oldPin !== pin) {
         await callGateway(`/api/v1/devices/${devId}/members/${encodeURIComponent(oldPin)}`, {
@@ -148,6 +157,12 @@ export async function DELETE(req: NextRequest) {
   const own = await verifyDeviceOwnership(deviceId, ctx.orgId);
   if (!own.ok) return fail(own.status, own.error);
 
+  const mappings = await deviceMappings(deviceId);
+  if (!mappings) return fail(502, "Could not verify device assignments.");
+  const mapping = mappings.find(m => m.device_user_id === pin);
+  if (mapping && (mapping.member_id !== memberId || mapping.member_code?.startsWith("psync-staff:"))) {
+    return fail(409, "PIN belongs to another account. Check its assignment.");
+  }
   const delRes = await callGateway(`/api/v1/devices/${deviceId}/members/${encodeURIComponent(pin)}`, {
     method: "DELETE",
   });
